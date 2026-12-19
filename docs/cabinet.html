@@ -1,0 +1,34 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><title>手持ちの薬を整理する｜常備薬マップ</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="cabinet.css"></head>
+<body><header class="top"><span class="brand">常備薬マップ</span><nav><a href="index.html">解説</a><a href="cabinet.html">手持ちの薬を整理する</a></nav></header>
+<main class="cab">
+<h1>手持ちの薬を整理する</h1>
+<p class="lead">市販薬を買うときや処方薬をもらったときに、名前で調べて「手持ち」に登録すると、体の領域ごとに並べて表示します。成分の重なりや使用期限切れも知らせます。登録した内容は、このブラウザの中（localStorage）にだけ保存され、どこにも送信されません。</p>
+
+<section class="panel"><h2>1. 名前で調べる</h2>
+<input id="q" type="search" placeholder="製品名・成分名（例：ロキソニン、アレグラ、レクサプロ）" autocomplete="off">
+<p class="hint" id="dbinfo"></p>
+<div id="results"></div></section>
+
+<section class="panel" id="addpanel"><h2>2. 手持ちに登録する</h2>
+<div class="grid">
+<label>製品名<input id="f-name" placeholder="例：パブロンSゴールドW"></label>
+<label>種類<select id="f-kind"><option value="otc">市販薬</option><option value="rx">処方薬</option></select></label>
+<label>箱の区分（市販薬）<select id="f-tier"><option value="">自動（成分から推定）</option><option value="S">第1類・要指導（Tier S）</option><option value="A">指定第2類（Tier A）</option><option value="B">第2類（Tier B）</option><option value="C">第3類（Tier C）</option></select></label>
+<label>使用期限<input id="f-exp" type="date"></label>
+<label class="wide">飲む目的<input id="f-purpose" placeholder="例：頭痛のとき／花粉症の時期に毎朝"></label>
+<label class="wide">有効成分（箱の「成分」欄を見て選ぶ。複数可）<input id="f-ing" list="inglist" placeholder="成分名を入力してEnter"></label>
+<datalist id="inglist"></datalist>
+<div class="wide chips" id="f-chips"></div>
+<label class="wide">メモ<input id="f-note" placeholder="例：〇〇クリニックで処方、1日2回"></label>
+</div>
+<button id="f-add">手持ちに追加</button> <button id="f-clear" class="ghost">入力を消す</button></section>
+
+<section class="panel"><h2>3. 手持ちの薬</h2>
+<div id="alerts"></div><div id="cabinet"></div>
+<p class="tools"><button id="exp" class="ghost">バックアップを保存（JSON）</button>
+<label class="ghost btn">バックアップを読み込む<input id="imp" type="file" accept=".json" hidden></label>
+<button id="wipe" class="ghost danger">すべて削除</button></p></section>
+
+<p class="hint">Tierは市販薬の法律上の区分（リスク区分）をもとにしたこの資料独自の呼び方です。成分辞書に載っていない成分は「辞書外」と表示します。飲む量や飲み合わせの最終判断は、必ず説明書と薬剤師・医師の説明で確かめてください。</p>
+</main><script src="app.js"></script></body></html>
