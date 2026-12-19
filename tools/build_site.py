@@ -23,6 +23,12 @@ def fig(m):
     if 'scale(0.34)' in svg and svg.count('<text') == 3:
         return strip_html(svg, m.group(2))
     vb = re.search(r'viewBox="[\d.]+ [\d.]+ ([\d.]+)', svg); wide = ' wide' if vb and float(vb.group(1)) >= 600 else ''
+    mob = ROOT / 'svg_m' / svgs[i].name
+    if mob.exists():
+        # スマートフォン用に縦長で組み直した図があれば、両方を入れて画面幅で切り替える
+        msvg = mob.read_text(encoding='utf-8')
+        return (f'\n<figure class="dia{wide} has-m"><div class="fig-scroll">{svg}</div><div class="fig-m">{msvg}</div>'
+                f'<figcaption>{html.escape(m.group(2))}</figcaption></figure>\n')
     return f'\n<figure class="dia{wide}"><div class="fig-scroll">{svg}</div><figcaption>{html.escape(m.group(2))}</figcaption></figure>\n'
 md = pat.sub(fig, md)
 assert count[0] == len(svgs), (count[0], len(svgs))
@@ -42,6 +48,16 @@ def label_table(m):
         return re.sub(r'<td(?=[\s>])', cell, r.group(0))
     return re.sub(r'<tr>.*?</tr>', row, t, flags=re.S)
 body = re.sub(r'<table>.*?</table>', label_table, body, flags=re.S)
+# 箇条書きや段落の先頭の太字（小タイトル）のあとで改行する。
+# 「太字：本文」の形と、「太字の1文。」のあとに本文が続く形だけを対象にする（文の途中で太字が終わるものは除く）
+def lead(m):
+    tag, label, sep = m.group(1), m.group(2), m.group(3)
+    if sep.strip() == '' and not label.rstrip().endswith('。'):
+        return m.group(0)
+    return f'<{tag} class="lead"><strong>{label}</strong>'
+body = re.sub(r'<(li|p)><strong>([^<]*)</strong>(：|:|\s+(?=\S))', lead, body)
+# 太字が文の途中で終わる形（「<b>〜</b>です。続き」）は、その1文を小タイトルとして扱う
+body = re.sub(r'<li><strong>([^<]*)</strong>([^<。]{1,12}。)\s*(?=\S)', r'<li class="lead"><span class="lt"><strong>\1</strong>\2</span>', body)
 # 太字だけの段落は小見出し（h4）にする
 body = re.sub(r'<p><strong>([^<]*)</strong></p>', r'<h4>\1</h4>', body)
 # 「前半① 体の不調を知る」のような部見出しは、ラベルと題名に分ける
