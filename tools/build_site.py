@@ -7,16 +7,48 @@ md = re.sub(r'^Dec 20, 2026 · @\S+\s*$', '最終更新：2026年12月20日', md
 svgs = sorted((ROOT / 'svg').glob('w*.svg'))
 pat = re.compile(r'^\*Diagram: (.*) \((.*)\)\*\s*$', re.M)
 count = [0]
+def strip_html(svg, cap):
+    """体の場所を示す帯状の図は、人体の絵だけSVGに残し、文字はHTMLにする（狭い画面で折り返せるように）。"""
+    texts = re.findall(r'<text[^>]*>([^<]*)</text>', svg)
+    label = re.search(r'aria-label="([^"]*)"', svg).group(1)
+    body = re.sub(r'<text[^>]*>[^<]*</text>', '', svg)
+    body = re.sub(r'<svg[^>]*>', f'<svg viewBox="40 8 88 154" role="img" aria-label="{label}">', body, count=1)
+    lines = ''.join(f'<p class="{"m" if i == len(texts) - 2 else ""}">{t}</p>' for i, t in enumerate(texts[1:], 1))
+    return (f'\n<figure class="dia strip"><div class="strip-in"><div class="strip-body">{body}</div>'
+            f'<div class="strip-text"><p class="t">{texts[0]}</p>{lines}</div></div>'
+            f'<figcaption>{html.escape(cap)}</figcaption></figure>\n')
 def fig(m):
     i = count[0]; count[0] += 1
     svg = svgs[i].read_text(encoding='utf-8')
-    return f'\n<figure class="dia">{svg}<figcaption>{html.escape(m.group(2))}</figcaption></figure>\n'
+    if 'scale(0.34)' in svg and svg.count('<text') == 3:
+        return strip_html(svg, m.group(2))
+    vb = re.search(r'viewBox="[\d.]+ [\d.]+ ([\d.]+)', svg); wide = ' wide' if vb and float(vb.group(1)) >= 600 else ''
+    return f'\n<figure class="dia{wide}"><div class="fig-scroll">{svg}</div><figcaption>{html.escape(m.group(2))}</figcaption></figure>\n'
 md = pat.sub(fig, md)
 assert count[0] == len(svgs), (count[0], len(svgs))
 body = markdown.markdown(md, extensions=['tables', 'toc', 'sane_lists'], extension_configs={'toc': {'toc_depth': '2-3', 'slugify': lambda v, s: 'h-' + re.sub(r'\W+', '-', v).strip('-')}})
 conv = markdown.Markdown(extensions=['toc'], extension_configs={'toc': {'toc_depth': '2-3', 'slugify': lambda v, s: 'h-' + re.sub(r'\W+', '-', v).strip('-')}})
 conv.convert(md); toc = conv.toc
 body = re.sub(r'<table>', '<div class="tw"><table>', body).replace('</table>', '</table></div>')
+# 表のセルに列名を持たせる（狭い画面で、行ごとのカードとして表示するため）
+def label_table(m):
+    t = m.group(0)
+    heads = [re.sub(r'<[^>]+>', '', h).strip() for h in re.findall(r'<th[^>]*>(.*?)</th>', t.split('</thead>')[0], flags=re.S)]
+    def row(r):
+        i = [0]
+        def cell(c):
+            lab = heads[i[0]] if i[0] < len(heads) else ''; i[0] += 1
+            return f'<td data-label="{html.escape(lab)}"' 
+        return re.sub(r'<td(?=[\s>])', cell, r.group(0))
+    return re.sub(r'<tr>.*?</tr>', row, t, flags=re.S)
+body = re.sub(r'<table>.*?</table>', label_table, body, flags=re.S)
+# 太字だけの段落は小見出し（h4）にする
+body = re.sub(r'<p><strong>([^<]*)</strong></p>', r'<h4>\1</h4>', body)
+# 「前半① 体の不調を知る」のような部見出しは、ラベルと題名に分ける
+eb = lambda m: f'{m.group(1)}<span class="eyebrow">{m.group(2)}</span>{m.group(3)}{m.group(4)}'
+part = r'((?:前半|後半)[①-⑨]?)\s+'
+body = re.sub(r'(<h2 id="[^"]+">)' + part + r'([^<]+)(</h2>)', eb, body)
+toc = re.sub(r'(<a href="#[^"]+">)' + part + r'([^<]+)(</a>)', eb, toc)
 body = body.replace('<a href="http', '<a target="_blank" rel="noopener" href="http')
 tpl = (ROOT / 'template.html').read_text(encoding='utf-8')
 (SITE / 'index.html').write_text(tpl.replace('{{TOC}}', toc).replace('{{BODY}}', body), encoding='utf-8')

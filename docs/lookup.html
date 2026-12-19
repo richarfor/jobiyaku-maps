@@ -1,0 +1,36 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><title>薬を調べる｜常備薬マップ</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;700&display=swap">
+<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="lookup.css"></head>
+<body><header class="top"><a class="brand" href="index.html">常備薬マップ</a><nav><a href="index.html">解説</a><a href="lookup.html" class="on">薬を調べる</a></nav></header>
+<main class="cab">
+<h1>薬を調べる</h1>
+<p class="lead">手元の薬が「何の薬で、どの領域の、どのTierのものか」を、この資料の解説の基準で表示します。処方薬は国の薬価リスト、市販薬は箱に書かれた有効成分から調べます。入力した内容はどこにも送信・保存されません。</p>
+
+<div class="tabs" role="tablist">
+<button class="tab on" data-tab="name" role="tab">名前で調べる</button>
+<button class="tab" data-tab="box" role="tab">箱の成分から調べる</button>
+</div>
+
+<section class="panel" id="tab-name">
+<input id="q" type="search" placeholder="薬の名前・成分名（例：ロキソニン、アレグラ、レクサプロ、アセトアミノフェン）" autocomplete="off">
+<p class="hint" id="dbinfo"></p>
+<div id="results"></div>
+</section>
+
+<section class="panel" id="tab-box" hidden>
+<p class="hint">市販薬は、製品名の一覧が国から公開されていないため、製品名では調べきれません。箱の「成分・分量」の欄を見て、成分名をそのまま書き写すか貼り付けてください。量（mgなど）は書いても書かなくても構いません。</p>
+<textarea id="boxtext" rows="5" placeholder="例：アセトアミノフェン 900mg　ジヒドロコデインリン酸塩 24mg　dl-メチルエフェドリン塩酸塩 60mg　クロルフェニラミンマレイン酸塩 7.5mg"></textarea>
+<div id="boxresult"></div>
+</section>
+
+<section class="panel" id="detail" hidden></section>
+
+<section class="panel" id="traypanel" hidden>
+<h2>並べて確かめる</h2>
+<p class="hint">「並べて確かめる」に入れた薬どうしで、成分の重なりや、一緒に使うときに注意する組み合わせを確かめます。ページを閉じると消えます。</p>
+<div id="alerts"></div><div id="tray"></div>
+</section>
+
+<p class="hint">Tierは市販薬の法律上の区分（リスク区分）をもとにした、この資料独自の呼び方です。効き目の強さではありません。成分辞書に載っていない成分は「辞書外」と表示します。飲む量や飲み合わせの最終判断は、必ず説明書と薬剤師・医師の説明で確かめてください。</p>
+</main><script src="lookup.js"></script></body></html>
