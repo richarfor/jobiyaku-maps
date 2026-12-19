@@ -1,0 +1,23 @@
+name: 薬価リストを更新
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 3 2 * *'   # 毎月2日 12:17（日本時間）
+permissions:
+  contents: write
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: pip install openpyxl requests
+      - run: python tools/fetch_yakka.py
+      - name: 変更があればコミット
+        run: |
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add docs/data/yakka.json
+          git diff --cached --quiet || git commit -m "薬価リストを更新"
+          git push
