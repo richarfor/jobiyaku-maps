@@ -129,5 +129,5 @@ add('アシクロビル','box','infection','antiviral','ヘルペスウイルス
 add('葛根湯','box','kampo','kampo','かぜの引き始め（寒気があり汗が出ていない）',['葛根湯'],['ツムラ葛根湯エキス顆粒'])
 add('PL配合顆粒（処方の総合感冒薬）','rx','pain','combo-cold','かぜの諸症状（解熱鎮痛＋抗ヒスタミン＋カフェイン）',[],['PL配合顆粒'],['眠'],'アセトアミノフェンと抗ヒスタミン成分を含むので、市販のかぜ薬・痛み止めと重ねない')
 GROUPS={'nsaid':'飲み薬のNSAIDs（痛み止め）','apap':'アセトアミノフェン','antihist':'抗ヒスタミン成分','acid':'胃酸を抑える薬','sedative':'眠くなる鎮静成分','antitussive':'咳止め成分','lax-stim':'刺激性の便秘薬','anticoagulant':'血栓を防ぐ薬','ssri':'SSRI','hypnotic':'睡眠薬','combo-cold':'総合感冒薬'}
-json.dump(dict(areas=A,groups=GROUPS,tiers={'S':'Tier S（第1類・要指導）','A':'Tier A（指定第2類）','B':'Tier B（第2類）','C':'Tier C（第3類）','box':'市販あり（区分は箱で確認）','rx':'処方のみ'},flags={'濫':'指定濫用防止医薬品の成分','15':'15歳未満は使えない／条件付きで避ける','妊':'妊娠後期は使えない','眠':'眠くなることがある（運転注意）','光':'光線過敏に注意'},ingredients=R),open('docs/data/ingredients.json','w'),ensure_ascii=False,indent=0)
+json.dump(dict(areas=A,groups=GROUPS,tiers={'S':'確認レベルS（第1類・要指導）','A':'確認レベルA（指定第2類）','B':'確認レベルB（第2類）','C':'確認レベルC（第3類）','box':'市販あり（区分は箱で確認）','rx':'処方のみ'},flags={'濫':'指定濫用防止医薬品の成分','15':'15歳未満は使えない／条件付きで避ける','妊':'妊娠後期は使えない','眠':'眠くなることがある（運転注意）','光':'光線過敏に注意'},ingredients=R),open('docs/data/ingredients.json','w'),ensure_ascii=False,indent=0)
 print(len(R))

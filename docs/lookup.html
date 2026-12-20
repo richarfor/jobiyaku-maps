@@ -5,7 +5,7 @@
 <body><header class="top"><a class="brand" href="index.html">常備薬マップ</a><nav><a href="index.html">解説</a><a href="lookup.html" class="on">薬を調べる</a></nav></header>
 <main class="cab">
 <h1>薬を調べる</h1>
-<p class="lead">手元の薬が「何の薬で、どの領域の、どのTierのものか」を、この資料の解説の基準で表示します。処方薬は国の薬価リスト、市販薬は箱に書かれた有効成分から調べます。入力した内容はどこにも送信・保存されません。</p>
+<p class="lead">手元の薬が「何の薬で、どの領域の、どんな位置づけのものか」を、この資料の3つの軸（確認レベル・中身・狙い撃ち度）で表示します。処方薬は国の薬価リスト、市販薬は箱に書かれた有効成分から調べます。入力した内容はどこにも送信・保存されません。</p>
 
 <div class="tabs" role="tablist">
 <button class="tab on" data-tab="name" role="tab">名前で調べる</button>
@@ -32,5 +32,6 @@
 <div id="alerts"></div><div id="tray"></div>
 </section>
 
-<p class="hint">Tierは市販薬の法律上の区分（リスク区分）をもとにした、この資料独自の呼び方です。効き目の強さではありません。成分辞書に載っていない成分は「辞書外」と表示します。飲む量や飲み合わせの最終判断は、必ず説明書と薬剤師・医師の説明で確かめてください。</p>
-</main><script src="lookup.js"></script></body></html>
+<p class="hint">確認レベルS〜Cは、市販薬の法律上の区分（リスク区分）をそのまま言い換えたものです。効き目の強さの順位ではありません。薬価は国が決めた処方薬の公定価格で、こちらも効き目の順位ではありません。成分辞書に載っていない成分は「辞書外」と表示します。飲む量や飲み合わせの最終判断は、必ず説明書と薬剤師・医師の説明で確かめてください。</p>
+</main><script src="yakka.js"></script>
+<script src="lookup.js"></script></body></html>

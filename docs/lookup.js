@@ -24,22 +24,23 @@ const AREA_ORDER = ['brain','pain','nose','lung','stomach','gut','skin','muscle'
 const TIER_RANK = {S:4,A:3,B:2,C:1};
 // ---- 解説ページの節（index.html の見出しID） ----
 const SEC = {
-  line: ['h-3-市販薬-処方薬-保険-3割負担-の境目', '3 市販薬・処方薬・保険の境目'],
-  tier: ['h-4-Tierの見方', '4 Tierの見方'],
-  pain: ['h-6-熱-痛み-頭痛-生理痛-歯痛-発熱', '6 熱・痛み'],
-  cold: ['h-7-かぜ', '7 かぜ'],
-  lung: ['h-8-咳-痰', '8 咳・痰'],
-  nose: ['h-9-鼻-目のアレルギー-花粉症など', '9 鼻・目のアレルギー'],
-  stomach: ['h-10-胃-胸やけ-胃痛-胃もたれ', '10 胃'],
-  gut: ['h-11-腸-下痢-便秘', '11 腸'],
-  skin: ['h-12-皮膚-湿疹-かぶれ-虫さされ-水虫', '12 皮膚'],
-  muscle: ['h-13-筋肉-関節の痛み-湿布-塗り薬', '13 筋肉・関節の痛み'],
-  rx: ['h-14-処方薬の世界', '14 処方薬の世界'],
-  box: ['h-16-薬はどう届くか-箱の読み方', '16 箱の読み方'],
-  caution: ['h-18-注意事項のまとめ', '18 注意事項のまとめ'],
+  line: ['h-市販薬-処方薬-保険-3割負担-の境目', '市販薬・処方薬・保険の境目'],
+  tier: ['h-市販薬を見る3つの軸', '市販薬を見る3つの軸'],
+  price: ['h-高いほど効く-は本当か', '「高いほど効く」は本当か'],
+  pain: ['h-熱-痛み-頭痛-生理痛-歯痛-発熱', '熱・痛み'],
+  cold: ['h-かぜ', 'かぜ'],
+  lung: ['h-咳-痰', '咳・痰'],
+  nose: ['h-鼻-目のアレルギー-花粉症など', '鼻・目のアレルギー'],
+  stomach: ['h-胃-胸やけ-胃痛-胃もたれ', '胃'],
+  gut: ['h-腸-下痢-便秘', '腸'],
+  skin: ['h-皮膚-湿疹-かぶれ-虫さされ-水虫', '皮膚'],
+  muscle: ['h-筋肉-関節の痛み-湿布-塗り薬', '筋肉・関節の痛み'],
+  rx: ['h-処方薬の世界', '処方薬の世界'],
+  box: ['h-薬はどう届くか-箱の読み方', '箱の読み方'],
+  caution: ['h-注意事項のまとめ', '注意事項のまとめ'],
 };
 const secLink = k => SEC[k] ? `<a href="index.html#${encodeURI(SEC[k][0])}">解説「${esc(SEC[k][1])}」</a>` : '';
-const secForArea = (area, group) => group === 'combo-cold' ? 'cold' : (SEC[area] && !['line','tier','rx','box','caution'].includes(area) ? area : 'rx');
+const secForArea = (area, group) => group === 'combo-cold' ? 'cold' : (SEC[area] && !['line','tier','price','rx','box','caution'].includes(area) ? area : 'rx');
 
 let D = null, YAKKA = [], YMETA = null, byAlias = new Map(), yByIng = new Map(), ALIASES = [];
 const $ = s => document.querySelector(s);
@@ -63,7 +64,7 @@ function findIng(name) {
   for (const ing of D.ingredients) { const k = norm(stripName(ing.name)); if (k.length >= 3 && n.startsWith(k) && k.length > bl) { best = ing; bl = k.length; } }
   return best;
 }
-const TIERNAME = {S:'Tier S',A:'Tier A',B:'Tier B',C:'Tier C',box:'市販あり・箱で確認',rx:'処方のみ'};
+const TIERNAME = {S:'確認S',A:'確認A',B:'確認B',C:'確認C',box:'市販あり・箱で確認',rx:'処方のみ'};
 const tierBadge = t => `<span class="tier t-${t}">${esc(TIERNAME[t] || t)}</span>`;
 const flagList = fs => fs.length ? fs.map(f => `<li><span class="flag">【${esc(f)}】</span>${esc(D.flags[f] || '')}</li>`).join('') : '';
 
@@ -75,7 +76,7 @@ async function boot() {
   // 箱の成分欄から探すときの照合語（成分名だけ。製品名は使わない）
   const am = new Map(); for (const i of D.ingredients) { const k = norm(stripName(i.name)); if (k.length >= 3 && !am.has(k)) am.set(k, i); }
   ALIASES = [...am].sort((a, b) => b[0].length - a[0].length);
-  try { const r = await fetch('data/yakka.json'); if (r.ok) { const j = await r.json(); YAKKA = j.rows || []; YMETA = j.meta || null; } } catch (e) {}
+  if (await Yakka.load()) { YAKKA = Yakka.rows; YMETA = Yakka.meta; }
   for (const r of YAKKA) { const k = norm(r[2]); if (!yByIng.has(k)) yByIng.set(k, []); yByIng.get(k).push(r); }
   $('#dbinfo').textContent = YAKKA.length
     ? `成分辞書 ${D.ingredients.length}件 ＋ 国の薬価基準収載品目 ${YAKKA.length.toLocaleString()}件（${YMETA?.source_date || ''}）から探します。`
@@ -110,6 +111,19 @@ function search() {
       + (n >= 50 ? '<p class="hint">候補が多いので50件まで表示しています。名前を長めに入れると絞り込めます。</p>' : '')
     : '<p class="hint">見つかりませんでした。成分名でも試してください。市販薬は「箱の成分から調べる」で、箱の成分欄から調べられます。</p>';
   $('#results').querySelectorAll('.row').forEach(b => b.onclick = () => showDetail(OUT[+b.dataset.i]));
+}
+
+// 同じ効果群（薬効分類の上3桁）の中で、この成分がどのあたりの値段かを示す
+function distRow(ing, kind) {
+  if (!ing || !YAKKA.length) return '';
+  const mine = Yakka.forIngredient(ing.name).filter(r => !kind || r[5] === kind);
+  if (!mine.length) return '';
+  const s = Yakka.summary(mine);
+  if (!s || !s.cls) return '';
+  const peers = Yakka.inClass(s.cls).filter(r => r[5] === mine[0][5]);
+  if (peers.length < 4) return '';
+  return `<tr><th>同じ効果群の中</th><td>薬効分類 ${esc(s.cls)} の${peers.length}品目の中での位置${distMap(peers, mine, ing.name)}` +
+    `<span class="sub">値段が高い成分ほど効く、とはかぎりません。${secLink('price')}</span></td></tr>`;
 }
 
 // 同じ成分の処方薬を国のリストから集める
@@ -157,11 +171,12 @@ function showDetail(o) {
     const tierTxt = tier === 'rx'
       ? (ing.tier === 'rx' ? '処方のみ。同じ成分の市販薬はありません（この資料の辞書の範囲で）。' : `処方薬。同じ成分の市販薬もあります（${esc(D.tiers[ing.tier])}）。`)
       : esc(D.tiers[ing.tier]) + (ing.tier === 'box' ? '。製品ごとに第2類か第3類かが違うので、箱の表示が正解です。' : '');
-    t += `<tr><th>Tier</th><td>${tierTxt}<span class="sub">Tierは効き目の強さではなく、自分で使うときに確かめることの多さです。${secLink('tier')}</span></td></tr>`;
+    t += `<tr><th>確認レベル</th><td>${tierTxt}<span class="sub">確認レベルは効き目の強さではなく、買うときに確かめることの多さです。${secLink('tier')}</span></td></tr>`;
     t += `<tr><th>市販薬の例</th><td>${esc(ing.otc.join('、') || 'なし')}</td></tr>`;
     t += `<tr><th>処方での薬名</th><td>${esc(ing.rx.join('、') || 'なし')}</td></tr>`;
     const sib = rxSummary(rxSiblings(ing));
     if (sib) t += `<tr><th>国のリスト</th><td>${sib}</td></tr>`;
+    t += distRow(ing, o.type === 'yakka' ? o.row[5] : null);
     if (ing.flags.length) t += `<tr><th>注意の印</th><td><ul class="flags">${flagList(ing.flags)}</ul><span class="sub">${secLink('caution')}</span></td></tr>`;
     if (ing.note) t += `<tr><th>補足</th><td>${esc(ing.note)}</td></tr>`;
   }
@@ -192,8 +207,12 @@ function boxScan() {
   const tier = ranked.length ? ranked[0].tier : (BOXHITS.some(d => d.tier === 'box') ? 'box' : 'rx');
   const areas = [...new Set(BOXHITS.map(d => d.area))], flags = [...new Set(BOXHITS.flatMap(d => d.flags))];
   const secs = [...new Set(BOXHITS.map(d => secForArea(d.area, d.group)))];
-  let h = `<h3>この箱の見立て</h3><table class="kv">
-    <tr><th>Tier（推定）</th><td>${tierBadge(tier)}${ranked.length ? `いちばん高いのは「${esc(ranked[0].name)}」の${TIERNAME[tier]}です。` : ''}<span class="sub">このページでは、入っている成分のうちいちばん高いTierを箱のTierとして推定しています。配合の量によって区分が変わることもあるので、箱の表示が正解です。${secLink('box')}</span></td></tr>
+  const areas0 = [...new Set(BOXHITS.map(d => d.area))];
+  let h = `<h3>この箱の見立て</h3>
+    <p class="wkind">狙い撃ち度を見る　症状：<select id="box-sym"><option value="">選ぶ…</option>${areas0.map(a => `<option value="${a}">${esc(D.areas[a])}</option>`).join('')}</select></p>
+    <div id="box-aim"></div>
+    <table class="kv">
+    <tr><th>確認レベル（推定）</th><td>${tierBadge(tier)}${ranked.length ? `いちばん高いのは「${esc(ranked[0].name)}」の${TIERNAME[tier]}です。` : ''}<span class="sub">このページでは、入っている成分のうちいちばん高い確認レベルを、箱の確認レベルとして推定しています。配合の量によって区分が変わることもあるので、箱の表示が正解です。${secLink('box')}</span></td></tr>
     <tr><th>体の領域</th><td>${areas.map(a => esc(D.areas[a])).join('、')}<span class="sub">${secs.map(secLink).join('　')}</span></td></tr>
     <tr><th>何をする成分か</th><td><ul class="flags">${BOXHITS.map(d => `<li>${tierBadge(d.tier)}<b>${esc(d.name)}</b>：${esc(d.purpose)}</li>`).join('')}</ul></td></tr>
     ${flags.length ? `<tr><th>注意の印</th><td><ul class="flags">${flagList(flags)}</ul><span class="sub">${secLink('caution')}</span></td></tr>` : ''}
@@ -201,6 +220,17 @@ function boxScan() {
   <p class="hint">辞書にない成分（ビタミンや生薬など）はここには出ません。</p>
   <p><label>製品名（任意）<input id="boxname" placeholder="例：〇〇かぜ薬"></label> <button id="boxtray" class="ghost">並べて確かめるに入れる</button></p>`;
   $('#boxresult').innerHTML = h;
+  const sym = $('#box-sym');
+  sym.onchange = () => {
+    const a = sym.value, el = $('#box-aim');
+    if (!a) { el.innerHTML = ''; return; }
+    const hit = BOXHITS.filter(d => d.area === a || (d.group === 'combo-cold'));
+    const pct = Math.round(hit.length / BOXHITS.length * 100);
+    el.innerHTML = `<div class="alert${pct <= 40 ? ' crit' : ''}" style="border-color:var(--line-strong);background:var(--soft)">`
+      + `辞書で分かった${BOXHITS.length}成分のうち、<b>${esc(D.areas[a])}</b>に対応するのは <b>${hit.length}成分</b>（${pct}%）です。`
+      + (pct < 100 ? `残りの${BOXHITS.length - hit.length}成分（${esc(BOXHITS.filter(d => !hit.includes(d)).map(d => d.name).join('、'))}）は、この症状には関係しません。` : '')
+      + `<span class="sub">症状がこれ1つなら、単味の薬のほうが無駄がありません。${secLink('tier')}</span></div>`;
+  };
   $('#boxtray').onclick = () => addTray({name: $('#boxname').value.trim() || '名前なしの市販薬', ings: BOXHITS.map(d => d.name), kind: 'otc'});
 }
 

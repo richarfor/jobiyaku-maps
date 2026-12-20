@@ -4,9 +4,8 @@ ROOT = pathlib.Path(__file__).resolve().parent
 SITE = ROOT.parent / 'docs'
 md = (ROOT / 'doc.md').read_text(encoding='utf-8')
 md = re.sub(r'^Dec 20, 2026 · @\S+\s*$', '最終更新：2026年12月20日', md, flags=re.M)
-svgs = sorted((ROOT / 'svg').glob('w*.svg'))
-pat = re.compile(r'^\*Diagram: (.*) \((.*)\)\*\s*$', re.M)
-count = [0]
+pat = re.compile(r'^\*Diagram\[(\w+)\]: (.*) \((.*)\)\*\s*$', re.M)
+used = []
 def strip_html(svg, cap):
     """体の場所を示す帯状の図は、人体の絵だけSVGに残し、文字はHTMLにする（狭い画面で折り返せるように）。"""
     texts = re.findall(r'<text[^>]*>([^<]*)</text>', svg)
@@ -18,22 +17,29 @@ def strip_html(svg, cap):
             f'<div class="strip-text"><p class="t">{texts[0]}</p>{lines}</div></div>'
             f'<figcaption>{html.escape(cap)}</figcaption></figure>\n')
 def fig(m):
-    i = count[0]; count[0] += 1
-    svg = svgs[i].read_text(encoding='utf-8')
+    key = m.group(1); used.append(key)
+    path = ROOT / 'svg' / (key + '.svg')
+    assert path.exists(), f'図のファイルがありません: {path}'
+    svg = path.read_text(encoding='utf-8')
     if 'scale(0.34)' in svg and svg.count('<text') == 3:
-        return strip_html(svg, m.group(2))
+        return strip_html(svg, m.group(3))
     vb = re.search(r'viewBox="[\d.]+ [\d.]+ ([\d.]+)', svg); wide = ' wide' if vb and float(vb.group(1)) >= 600 else ''
-    mob = ROOT / 'svg_m' / svgs[i].name
+    mob = ROOT / 'svg_m' / (key + '.svg')
     if mob.exists():
         # スマートフォン用に縦長で組み直した図があれば、両方を入れて画面幅で切り替える
         msvg = mob.read_text(encoding='utf-8')
         return (f'\n<figure class="dia{wide} has-m"><div class="fig-scroll">{svg}</div><div class="fig-m">{msvg}</div>'
-                f'<figcaption>{html.escape(m.group(2))}</figcaption></figure>\n')
-    return f'\n<figure class="dia{wide}"><div class="fig-scroll">{svg}</div><figcaption>{html.escape(m.group(2))}</figcaption></figure>\n'
+                f'<figcaption>{html.escape(m.group(3))}</figcaption></figure>\n')
+    return f'\n<figure class="dia{wide}"><div class="fig-scroll">{svg}</div><figcaption>{html.escape(m.group(3))}</figcaption></figure>\n'
 md = pat.sub(fig, md)
-assert count[0] == len(svgs), (count[0], len(svgs))
-body = markdown.markdown(md, extensions=['tables', 'toc', 'sane_lists'], extension_configs={'toc': {'toc_depth': '2-3', 'slugify': lambda v, s: 'h-' + re.sub(r'\W+', '-', v).strip('-')}})
-conv = markdown.Markdown(extensions=['toc'], extension_configs={'toc': {'toc_depth': '2-3', 'slugify': lambda v, s: 'h-' + re.sub(r'\W+', '-', v).strip('-')}})
+# *Widget: name* を、JavaScript が中身を入れる入れ物に置き換える
+md = re.sub(r'^\*Widget: ([\w-]+)\*\s*$', lambda m: f'<div class="widget" data-widget="{m.group(1)}"></div>', md, flags=re.M)
+have = {p.stem for p in (ROOT / 'svg').glob('*.svg')}
+assert len(used) == len(set(used)), '図の名前が重複しています'
+unused = sorted(have - set(used))
+assert not unused, f'doc.md から参照されていない図: {unused}'
+body = markdown.markdown(md, extensions=['tables', 'toc', 'sane_lists'], extension_configs={'toc': {'toc_depth': '2-3', 'slugify': lambda v, s: 'h-' + re.sub(r'\W+', '-', re.sub(r'^\d+\.\s*', '', v)).strip('-')}})
+conv = markdown.Markdown(extensions=['toc'], extension_configs={'toc': {'toc_depth': '2-3', 'slugify': lambda v, s: 'h-' + re.sub(r'\W+', '-', re.sub(r'^\d+\.\s*', '', v)).strip('-')}})
 conv.convert(md); toc = conv.toc
 body = re.sub(r'<table>', '<div class="tw"><table>', body).replace('</table>', '</table></div>')
 # 表のセルに列名を持たせる（狭い画面で、行ごとのカードとして表示するため）
@@ -68,4 +74,4 @@ toc = re.sub(r'(<a href="#[^"]+">)' + part + r'([^<]+)(</a>)', eb, toc)
 body = body.replace('<a href="http', '<a target="_blank" rel="noopener" href="http')
 tpl = (ROOT / 'template.html').read_text(encoding='utf-8')
 (SITE / 'index.html').write_text(tpl.replace('{{TOC}}', toc).replace('{{BODY}}', body), encoding='utf-8')
-print('figures:', count[0])
+print('figures:', len(used))

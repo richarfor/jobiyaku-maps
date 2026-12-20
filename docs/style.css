@@ -157,3 +157,35 @@ tbody tr:hover td{background:color-mix(in srgb,var(--soft) 60%,transparent)}
   tbody tr:hover td{background:transparent}
   h1{font-size:28px}h2{font-size:23px;margin-top:64px}h3{font-size:19px}
 }
+
+/* 図の中の押せる領域 */
+figure.dia a[href]{cursor:pointer}
+figure.dia a[href] rect{transition:fill .12s}
+figure.dia a[href]:hover rect:first-child{fill:var(--accent-soft)}
+figure.dia a[href]:hover text{fill:var(--accent)}
+figure.dia a[href]:focus-visible rect:first-child{fill:var(--accent-soft);outline:2px solid var(--accent)}
+
+/* 値段を確かめる道具 */
+.widget{margin:24px 0 32px}
+.wbox{border:1px solid var(--line);border-radius:var(--radius);padding:20px 24px;margin:0 0 16px;background:var(--card)}
+.wtitle{font-size:16px;font-weight:700;margin:0 0 8px}
+.wsub{font-size:14px;font-weight:700;margin:22px 0 8px;color:var(--muted)}
+.wlabel{display:block;font-size:14px;color:var(--muted);margin:12px 0}
+.widget select,.widget input{font:inherit;font-size:15px;color:var(--text);padding:9px 12px;border:1px solid var(--line-strong);border-radius:9px;background:var(--bg);margin-top:4px}
+.widget select{width:100%;max-width:420px;display:block}
+.widget input{width:7em}
+.widget input:focus,.widget select:focus{outline:0;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.wcalc{display:flex;gap:18px;flex-wrap:wrap;align-items:flex-end}
+.wcalc label{display:flex;flex-direction:column;font-size:14px;color:var(--muted)}
+.wcalc label span{font-size:13px;margin-top:2px}
+.widget table.kv{width:100%;border-collapse:collapse;font-size:15px;margin:8px 0}
+.widget table.kv th{width:9em;text-align:left;vertical-align:top;color:var(--muted);font-weight:600;font-size:14px;padding:11px 14px 11px 0;border-top:1px solid var(--line)}
+.widget table.kv td{padding:11px 0;border-top:1px solid var(--line)}
+.widget .sub{display:block;font-size:13px;color:var(--muted);line-height:1.7;margin-top:2px}
+.widget .hint{font-size:13.5px;color:var(--muted);margin:8px 0 0}
+.widget svg{width:100%;height:auto;display:block;margin:4px 0}
+@media (max-width:700px){.wbox{padding:16px}.widget table.kv th{width:auto;display:block;border:0;padding:10px 0 0}.widget table.kv td{display:block;padding:2px 0 10px;border:0}.widget table.kv tr{display:block;border-top:1px solid var(--line)}}
+.wkind{font-size:14px;color:var(--muted);margin:10px 0 0;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.kbtn{font:inherit;font-size:14px;padding:5px 14px;border:1px solid var(--line-strong);border-radius:8px;background:var(--card);color:var(--text);cursor:pointer}
+.kbtn:hover{border-color:var(--accent);color:var(--accent)}
+.kbtn.on{background:var(--accent);border-color:var(--accent);color:#fff}
