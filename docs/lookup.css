@@ -91,3 +91,14 @@ details.cmpfold[open]>summary::before{content:'▾ '}
 details.cmpfold>summary:hover{color:var(--accent)}
 details.cmpfold .panel>h2{display:none}
 .tier.t-\?{background:var(--soft);color:var(--muted)}
+.syms{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 16px}
+label.sym{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);
+  border-radius:999px;padding:7px 14px;font-size:14px;cursor:pointer;background:var(--card)}
+label.sym:hover{border-color:var(--accent)}
+label.sym:has(input:checked){background:var(--accent);color:#fff;border-color:var(--accent)}
+label.sym input{margin:0}
+table.cmp.shelf{min-width:860px}
+table.cmp.shelf td{white-space:normal;min-width:7.5em;font-size:13px}
+table.cmp.shelf tbody th{min-width:12em}
+.tier.t-Y{background:#fde8e8;color:#9b1c1c;border-color:#f5c2c2}
+#shelfq{width:100%;margin:4px 0 14px}

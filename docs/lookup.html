@@ -10,6 +10,7 @@
 <div class="tabs" role="tablist">
 <button class="tab on" data-tab="name" role="tab">名前で調べる</button>
 <button class="tab" data-tab="box" role="tab">箱の成分から調べる</button>
+<button class="tab" data-tab="shelf" role="tab" id="tab-shelf-btn" hidden>症状から製品を探す</button>
 </div>
 
 <section class="panel" id="tab-name">
@@ -20,9 +21,15 @@
 </section>
 
 <section class="panel" id="tab-box" hidden>
-<p class="hint">市販薬は、製品名の一覧が国から公開されていないため、製品名では調べきれません。箱の「成分・分量」の欄を見て、成分名をそのまま書き写すか貼り付けてください。量（mgなど）は書いても書かなくても構いません。</p>
+<p class="hint">製品名で見つからないときや、索引に入っていない成分を調べたいときに使います。箱の「成分・分量」の欄を見て、成分名をそのまま書き写すか貼り付けてください。量（mgなど）は書いても書かなくても構いません。</p>
 <textarea id="boxtext" rows="5" placeholder="例：アセトアミノフェン 900mg　ジヒドロコデインリン酸塩 24mg　dl-メチルエフェドリン塩酸塩 60mg　クロルフェニラミンマレイン酸塩 7.5mg"></textarea>
 <div id="boxresult"></div>
+</section>
+
+<section class="panel" id="tab-shelf" hidden>
+<p class="hint">薬局の棚の前で、症状にチェックを入れると、その症状の成分が入っている製品を並べます。製品名の索引（PMDAの検索結果から作ったもの）がある場合だけ使えます。</p>
+<div id="symbox"></div>
+<div id="shelfresult"></div>
 </section>
 
 <section class="panel" id="detail" hidden></section>

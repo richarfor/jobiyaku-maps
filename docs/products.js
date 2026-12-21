@@ -15,7 +15,7 @@
         if (!r.ok) throw 0;
         const d = await r.json();
         S.rows = d.products || []; S.ing = d.ingredients || []; S.cls = d.classes || [];
-        S.meta = {source: d.source, note: d.note};
+        S.meta = {source: d.source, note: d.note, ings: S.ing, classes: S.cls};
         S.state = 'done';
       } catch { S.state = 'fail'; }
     })();
@@ -23,17 +23,19 @@
     return S.state === 'done';
   }
 
-  // 製品名の部分一致。多すぎるときは打ち切る
-  function find(q, limit) {
+  // 製品名の部分一致。q を空にして pick を渡すと、その条件で絞り込む
+  function find(q, limit, pick) {
     const n = norm(q);
-    if (n.length < 2) return [];
+    if (!pick && n.length < 2) return [];
     const out = [];
     for (const r of S.rows) {
-      if (norm(r[0]).includes(n)) {
-        out.push({name: r[0], maker: r[1],
-                  ing: (r[2] || []).map(i => S.ing[i]).filter(Boolean),
-                  cls: (r[3] || []).map(i => S.cls[i]).filter(Boolean)});
-        if (out.length >= (limit || 30)) break;
+      const rec = {name: r[0], maker: r[1],
+                   ing: (r[2] || []).map(i => S.ing[i]).filter(Boolean),
+                   cls: (r[3] || []).map(i => S.cls[i]).filter(Boolean),
+                   rtier: r[4] || ''};
+      if (pick ? pick(rec) : norm(r[0]).includes(n)) {
+        out.push(rec);
+        if (limit && out.length >= limit) break;
       }
     }
     return out;
