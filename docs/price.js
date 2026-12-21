@@ -32,8 +32,8 @@
     const pre = cands.find(i => i.name === 'ロキソプロフェン') || cands[0];
     host.innerHTML = `
       <div class="wbox">
-        <p class="wtitle">中身の値段を確かめる</p>
-        <p class="hint">国の薬価基準収載品目リスト（${Yakka.rows.length.toLocaleString()}品目${Yakka.meta?.source_date ? '・' + esc(Yakka.meta.source_date) : ''}）から、その場で計算します。</p>
+        <p class="wtitle">同じ成分でも、値段はどこまで違うか</p>
+        <p class="hint">成分を選ぶと、その成分の処方薬の薬価の幅と、先発品・後発品の差が出ます。中身が同じ分子でも値段がどれだけ違うかを見るための道具です。下のほうに、手元の箱の値段と並べる欄もあります。<br>国の薬価基準収載品目リスト（${Yakka.rows.length.toLocaleString()}品目${Yakka.meta?.source_date ? '・' + esc(Yakka.meta.source_date) : ''}）から、その場で計算します。</p>
         <label class="wlabel">成分を選ぶ
           <select id="pw-ing">${cands.map(i => `<option value="${esc(i.name)}"${i === pre ? ' selected' : ''}>${esc(i.name)}（${esc(D.areas[i.area] || '')}）</option>`).join('')}</select>
         </label>
@@ -42,6 +42,7 @@
       </div>
       <div class="wbox">
         <p class="wtitle">総合かぜ薬の成分を、処方でそろえると</p>
+        <p class="hint">かぜ薬1箱に入っている成分を、処方薬の薬価で1つずつ見た場合です。1箱に何種類も詰め合わせることの意味が、金額で見えます。</p>
         <div id="pw-cold"></div>
       </div>`;
     document.getElementById('pw-ing').addEventListener('change', e => one(e.target.value));
@@ -77,6 +78,7 @@
       </table>
       ${peers.length > 3 ? `<p class="wsub">同じ効果群（薬効分類 ${esc(s.cls)}）${peers.length}品目の中での位置</p>${distMap(peers, rs, name)}` : ''}
       <p class="wsub">手元の箱と並べる</p>
+      <p class="hint">箱の値段・入数・1回に飲む数を入れると、市販で1回分いくらかと、同じ成分を処方で受け取ったときの薬代が並びます。</p>
       <div class="wcalc">
         <label>箱の値段 <input type="number" id="pw-price" min="0" step="1" placeholder="980"><span>円</span></label>
         <label>入数 <input type="number" id="pw-count" min="1" step="1" placeholder="12"><span>錠</span></label>
