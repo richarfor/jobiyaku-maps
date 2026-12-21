@@ -82,3 +82,12 @@ table.cmp td:last-child,table.cmp td:nth-last-child(2){min-width:8em}
 a.btn{display:inline-block;background:var(--accent);color:#fff;border-radius:8px;padding:8px 14px;
   text-decoration:none;font-size:14px;font-weight:600}
 a.btn:hover{filter:brightness(.94)}
+
+details.cmpfold{margin:14px 0;border-top:1px solid var(--line);padding-top:10px}
+details.cmpfold>summary{cursor:pointer;font-weight:600;font-size:15px;padding:6px 0;list-style:none}
+details.cmpfold>summary::-webkit-details-marker{display:none}
+details.cmpfold>summary::before{content:'▸ ';color:var(--accent)}
+details.cmpfold[open]>summary::before{content:'▾ '}
+details.cmpfold>summary:hover{color:var(--accent)}
+details.cmpfold .panel>h2{display:none}
+.tier.t-\?{background:var(--soft);color:var(--muted)}

@@ -64,7 +64,7 @@ function findIng(name) {
   for (const ing of D.ingredients) { const k = norm(stripName(ing.name)); if (k.length >= 3 && n.startsWith(k) && k.length > bl) { best = ing; bl = k.length; } }
   return best;
 }
-const TIERNAME = {S:'確認S',A:'確認A',B:'確認B',C:'確認C',rx:'処方のみ'};
+const TIERNAME = {S:'確認S',A:'確認A',B:'確認B',C:'確認C',rx:'処方のみ','?':'確認レベル不明'};
 const tierBadge = (t, cond) => `<span class="tier t-${t}"${cond ? ` title="${esc(cond)}の製品のみ"` : ''}>${esc(TIERNAME[t] || t)}${cond ? '※' : ''}</span>`;
 const flagList = fs => fs.length ? fs.map(f => `<li><span class="flag">【${esc(f)}】</span>${esc(D.flags[f] || '')}</li>`).join('') : '';
 
@@ -77,10 +77,16 @@ async function boot() {
   const am = new Map(); for (const i of D.ingredients) { const k = norm(stripName(i.name)); if (k.length >= 3 && !am.has(k)) am.set(k, i); }
   ALIASES = [...am].sort((a, b) => b[0].length - a[0].length);
   if (await Yakka.load()) { YAKKA = Yakka.rows; YMETA = Yakka.meta; }
+  if (window.Products) await Products.load();
   for (const r of YAKKA) { const k = norm(r[2]); if (!yByIng.has(k)) yByIng.set(k, []); yByIng.get(k).push(r); }
-  $('#dbinfo').textContent = YAKKA.length
-    ? `成分辞書 ${D.ingredients.length}成分（市販薬の成分と処方薬の成分の両方）＋ 国の薬価基準収載品目 ${YAKKA.length.toLocaleString()}件（${YMETA?.source_date || ''}）から探します。`
-    : `成分辞書 ${D.ingredients.length}成分から探します（国の薬価リスト data/yakka.json がまだ入っていないので、処方薬の製品名は探せません）。`;
+  const nProd = window.Products && Products.ready ? Products.count : 0;
+  $('#dbinfo').textContent =
+    `成分辞書 ${D.ingredients.length}成分（市販薬の成分と処方薬の成分の両方）`
+    + (YAKKA.length ? ` ＋ 国の薬価基準収載品目 ${YAKKA.length.toLocaleString()}件（${YMETA?.source_date || ''}）` : '')
+    + (nProd ? ` ＋ 市販薬の製品名 ${nProd.toLocaleString()}件` : '')
+    + 'から探します。'
+    + (YAKKA.length ? '' : '（国の薬価リスト data/yakka.json がまだ入っていないので、処方薬の製品名は探せません）')
+    + (nProd ? '' : '（市販薬の製品名の索引 data/products.json はまだ入っていません）');
   $('#q').addEventListener('input', search);
   $('#boxtext').addEventListener('input', boxScan);
   document.querySelectorAll('.tab').forEach(b => b.onclick = () => {
@@ -100,14 +106,19 @@ function search() {
     const hit = [ing.name, ...ing.otc, ...ing.rx].find(a => norm(a).includes(q));
     if (hit) OUT.push({type: 'dict', ing, hit});
   }
+  if (window.Products && Products.ready)
+    for (const pr of Products.find(raw, 30)) OUT.push({type: 'prod', prod: pr});
   const seenName = new Set(); let n = 0;
   for (const r of YAKKA) {
     if (n >= 50) break;
     if (norm(r[1]).includes(q) || norm(r[2]).includes(q)) { const k = r[1] + '|' + r[3]; if (seenName.has(k)) continue; seenName.add(k); OUT.push({type: 'yakka', row: r}); n++; }
   }
   $('#results').innerHTML = OUT.length
-    ? OUT.map((o, i) => `<button class="row" data-i="${i}">${o.type === 'dict'
+    ? OUT.map((o, i) => `<button class="row" data-i="${i}">${
+        o.type === 'dict'
         ? `${tierBadge(o.ing.tier, o.ing.tiercond)}<b>${esc(o.hit)}</b><span class="sub">成分：${esc(o.ing.name)}｜${esc(D.areas[o.ing.area])}｜${esc(o.ing.purpose)}</span>`
+        : o.type === 'prod'
+        ? `${tierBadge(prodTier(o.prod))}<b>${esc(o.prod.name)}</b><span class="sub">市販薬の製品｜${esc(o.prod.maker)}${o.prod.ing.length ? '｜成分：' + esc(o.prod.ing.join('、')) : ''}</span>`
         : `${tierBadge('rx')}<b>${esc(o.row[1])}</b><span class="sub">${esc(o.row[3])}｜成分：${esc(o.row[2])}｜${esc(classOf(o.row[0]).label)}</span>`}</button>`).join('')
       + (n >= 50 ? '<p class="hint">候補が多いので50件まで表示しています。名前を長めに入れると絞り込めます。</p>' : '')
     : '<p class="hint">この資料の中では見つかりませんでした。市販薬の製品名は、この資料では持っていません（下に探し方があります）。成分名でも試せます。</p>';
@@ -202,7 +213,63 @@ function rxSummary(rows, kindFilter) {
     `<span class="sub">例：${esc(names.slice(0, 6).join('、'))}${names.length > 6 ? ' ほか' : ''}</span>`;
 }
 
+// ---- 市販薬の製品名（PMDAの検索結果CSVから作った索引） ----
+// 成分は「その成分で検索したCSVを取り込んだ範囲」でしか分からない。箱の成分欄が正解。
+const TORDER = {S: 4, A: 3, B: 2, C: 1};
+function prodIngs(pr) {
+  const out = [];
+  for (const n of pr.ing || []) {
+    const i = byAlias.get(norm(stripName(n))) || findIng(n);
+    if (i && !out.includes(i)) out.push(i);
+  }
+  return out;
+}
+// 成分が1つも分かっていない製品は、確認レベルを決められない
+function prodTier(pr) {
+  let best = '';
+  for (const i of prodIngs(pr)) if ((TORDER[i.tier] || 0) > (TORDER[best] || 0)) best = i.tier;
+  return best || '?';
+}
+function prodDetail(pr) {
+  const ings = prodIngs(pr), tier = prodTier(pr);
+  const trayItem = {name: pr.name, ings: ings.map(i => i.name), kind: 'otc'};
+  let t = `<tr><th>種類</th><td>市販薬（製品名）</td></tr>`
+        + `<tr><th>製造販売業者</th><td>${esc(pr.maker || '―')}</td></tr>`;
+  if (pr.cls.length)
+    t += `<tr><th>薬効分類</th><td>${esc(pr.cls.join('、'))}<span class="sub">PMDAの検索で使われている市販薬の分類です。</span></td></tr>`;
+  if (ings.length) {
+    t += `<tr><th>入っている成分</th><td><ul class="flags">${ings.map(i =>
+        `<li>${tierBadge(i.tier, i.tiercond)}<b>${esc(i.name)}</b>：${esc(i.purpose)}</li>`).join('')}</ul>`
+      + `<span class="sub">この索引で分かっている成分だけです。ほかにも入っていることがあるので、箱の成分欄で確かめてください。</span></td></tr>`;
+    t += `<tr><th>確認レベル（推定）</th><td>${tierBadge(tier)}入っている成分のうち、いちばん高いものを製品の確認レベルとしています。`
+      + `<span class="sub">配合の量によって区分が変わることもあるので、箱の表示が正解です。${secLink('box')}</span></td></tr>`;
+    const seen = new Set();
+    for (const i of ings) {
+      const key = D.compare && Object.keys(D.compare).find(k => D.compare[k].members.includes(i.name));
+      if (key && !seen.has(key)) seen.add(key);
+    }
+  } else {
+    t += `<tr><th>入っている成分</th><td>この索引では分かりません。<span class="sub">製品名で取り込んだCSVには成分が入っていません。下の案内からPMDAの添付文書を開くと、成分・分量の欄が読めます。</span></td></tr>`;
+  }
+  $('#detail').innerHTML = `<h2>${tierBadge(tier)}${esc(pr.name)}</h2>`
+    + `<p class="what">${ings.length ? esc(ings.map(i => i.purpose).join(' ／ ')) : '市販薬の製品です。'}</p>`
+    + `<table class="kv">${t}</table>`
+    + `<p><button id="totray" class="ghost">並べて確かめるに入れる</button></p>`
+    + (ings.length ? ings.map((i, k) => {
+        const c = compareBlock(i);
+        if (!c) return '';
+        const key = Object.keys(D.compare).find(x => D.compare[x].members.includes(i.name));
+        return `<details class="cmpfold"${k === 0 ? ' open' : ''}><summary>${esc(i.name)}と同じ目的の成分をくらべる：${esc(D.compare[key].title)}</summary>${c}</details>`;
+      }).join('') : '')
+    + pmdaBlock(pr.name, `「${pr.name}」の添付文書は、国の検索ページで開けます。成分・分量の欄に、入っている成分と量がすべて書かれています。`);
+  $('#detail').hidden = false;
+  bindPmdaCopy($('#detail'));
+  $('#totray').onclick = () => addTray(trayItem);
+  $('#detail').scrollIntoView?.({behavior: 'smooth', block: 'start'});
+}
+
 function showDetail(o) {
+  if (o.type === 'prod') return prodDetail(o.prod);
   let h = '', ing, title, world, tier, area, areaLabel, trayItem, rxClassLabel = '';
   if (o.type === 'dict') {
     ing = o.ing; title = o.hit;
