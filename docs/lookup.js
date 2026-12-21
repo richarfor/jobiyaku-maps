@@ -64,8 +64,8 @@ function findIng(name) {
   for (const ing of D.ingredients) { const k = norm(stripName(ing.name)); if (k.length >= 3 && n.startsWith(k) && k.length > bl) { best = ing; bl = k.length; } }
   return best;
 }
-const TIERNAME = {S:'確認S',A:'確認A',B:'確認B',C:'確認C',box:'市販あり・箱で確認',rx:'処方のみ'};
-const tierBadge = t => `<span class="tier t-${t}">${esc(TIERNAME[t] || t)}</span>`;
+const TIERNAME = {S:'確認S',A:'確認A',B:'確認B',C:'確認C',rx:'処方のみ'};
+const tierBadge = (t, cond) => `<span class="tier t-${t}"${cond ? ` title="${esc(cond)}の製品のみ"` : ''}>${esc(TIERNAME[t] || t)}${cond ? '※' : ''}</span>`;
 const flagList = fs => fs.length ? fs.map(f => `<li><span class="flag">【${esc(f)}】</span>${esc(D.flags[f] || '')}</li>`).join('') : '';
 
 async function boot() {
@@ -79,8 +79,8 @@ async function boot() {
   if (await Yakka.load()) { YAKKA = Yakka.rows; YMETA = Yakka.meta; }
   for (const r of YAKKA) { const k = norm(r[2]); if (!yByIng.has(k)) yByIng.set(k, []); yByIng.get(k).push(r); }
   $('#dbinfo').textContent = YAKKA.length
-    ? `成分辞書 ${D.ingredients.length}件 ＋ 国の薬価基準収載品目 ${YAKKA.length.toLocaleString()}件（${YMETA?.source_date || ''}）から探します。`
-    : `成分辞書 ${D.ingredients.length}件から探します（国の薬価リスト data/yakka.json がまだ入っていないので、処方薬の製品名は探せません）。`;
+    ? `成分辞書 ${D.ingredients.length}成分（市販薬の成分と処方薬の成分の両方）＋ 国の薬価基準収載品目 ${YAKKA.length.toLocaleString()}件（${YMETA?.source_date || ''}）から探します。`
+    : `成分辞書 ${D.ingredients.length}成分から探します（国の薬価リスト data/yakka.json がまだ入っていないので、処方薬の製品名は探せません）。`;
   $('#q').addEventListener('input', search);
   $('#boxtext').addEventListener('input', boxScan);
   document.querySelectorAll('.tab').forEach(b => b.onclick = () => {
@@ -93,8 +93,9 @@ async function boot() {
 // ---- 名前で調べる ----
 let OUT = [];
 function search() {
-  const q = norm($('#q').value); OUT = [];
-  if (q.length < 2) { $('#results').innerHTML = ''; return; }
+  const raw = $('#q').value.trim();
+  const q = norm(raw); OUT = [];
+  if (q.length < 2) { $('#results').innerHTML = ''; const p0 = $('#pmda'); if (p0) { p0.innerHTML = ''; p0.hidden = true; } return; }
   for (const ing of D.ingredients) {
     const hit = [ing.name, ...ing.otc, ...ing.rx].find(a => norm(a).includes(q));
     if (hit) OUT.push({type: 'dict', ing, hit});
@@ -106,11 +107,69 @@ function search() {
   }
   $('#results').innerHTML = OUT.length
     ? OUT.map((o, i) => `<button class="row" data-i="${i}">${o.type === 'dict'
-        ? `${tierBadge(o.ing.tier)}<b>${esc(o.hit)}</b><span class="sub">成分：${esc(o.ing.name)}｜${esc(D.areas[o.ing.area])}｜${esc(o.ing.purpose)}</span>`
+        ? `${tierBadge(o.ing.tier, o.ing.tiercond)}<b>${esc(o.hit)}</b><span class="sub">成分：${esc(o.ing.name)}｜${esc(D.areas[o.ing.area])}｜${esc(o.ing.purpose)}</span>`
         : `${tierBadge('rx')}<b>${esc(o.row[1])}</b><span class="sub">${esc(o.row[3])}｜成分：${esc(o.row[2])}｜${esc(classOf(o.row[0]).label)}</span>`}</button>`).join('')
       + (n >= 50 ? '<p class="hint">候補が多いので50件まで表示しています。名前を長めに入れると絞り込めます。</p>' : '')
-    : '<p class="hint">見つかりませんでした。成分名でも試してください。市販薬は「箱の成分から調べる」で、箱の成分欄から調べられます。</p>';
+    : '<p class="hint">この資料の中では見つかりませんでした。市販薬の製品名は、この資料では持っていません（下に探し方があります）。成分名でも試せます。</p>';
   $('#results').querySelectorAll('.row').forEach(b => b.onclick = () => showDetail(OUT[+b.dataset.i]));
+  const pm = $('#pmda');
+  if (pm) {
+    pm.innerHTML = OUT.length ? '' : pmdaBlock(raw, '入れた言葉が市販薬の製品名なら、国の検索ページでその製品の添付文書を開けます。成分・分量の欄を読めば、ここで続きを調べられます。');
+    pm.hidden = !!OUT.length;
+    bindPmdaCopy(pm);
+  }
+}
+
+// 市販薬の製品名は、この資料では持っていない。
+// PMDA の添付文書は製造販売業者に著作権があり、無断の複製・頒布と自動巡回が禁じられているため、
+// こちらへコピーして持つことはせず、国の検索ページへ渡す。
+const PMDA_OTC = 'https://www.pmda.go.jp/PmdaSearch/otcSearch/';
+function pmdaBlock(term, lead) {
+  const t = (term || '').trim();
+  return `<section class="panel pmda">
+    <h2>市販薬の製品名から調べる（国のページへ）</h2>
+    <p class="hint">${esc(lead)}</p>
+    <p class="pmda-row">
+      ${t ? `<code class="pmda-term">${esc(t)}</code><button class="ghost pmda-copy" data-term="${esc(t)}">この言葉をコピー</button>` : ''}
+      <a class="btn" href="${PMDA_OTC}" target="_blank" rel="noopener noreferrer">PMDA「一般用医薬品・要指導医薬品 情報検索」を開く</a>
+    </p>
+    <ol class="pmda-steps">
+      <li>開いたページの検索欄に、箱に書かれた製品名${t ? '（または上の言葉）' : ''}を入れて検索します。</li>
+      <li>結果から製品を選び、添付文書を開きます。</li>
+      <li>「成分・分量」の欄に、入っている有効成分と1箱あたりの量が書かれています。</li>
+      <li>その成分名を、このページの「箱の成分から調べる」に入れると、確認レベルと同じ棚の成分の比較表が出ます。</li>
+    </ol>
+    <p class="hint">PMDAの添付文書は製造販売業者が著作権を持っていて、無断で複製・転載・頒布することと、自動で巡回してダウンロードすることが禁じられています。この資料が製品名のデータを持たず、国のページへ案内しているのはそのためです。</p>
+  </section>`;
+}
+function bindPmdaCopy(root) {
+  (root || document).querySelectorAll('.pmda-copy').forEach(b => b.onclick = async () => {
+    try { await navigator.clipboard.writeText(b.dataset.term); b.textContent = 'コピーしました'; }
+    catch { b.textContent = '手でコピーしてください'; }
+    setTimeout(() => { b.textContent = 'この言葉をコピー'; }, 2000);
+  });
+}
+
+// 同じ目的の成分を並べて比べる。「結局どれを選ぶか」はここで見る
+function compareBlock(ing) {
+  if (!ing || !D.compare) return '';
+  const key = Object.keys(D.compare).find(k => D.compare[k].members.includes(ing.name));
+  if (!key) return '';
+  const C = D.compare[key];
+  const rows = C.members.map(n => D.ingredients.find(i => i.name === n)).filter(Boolean);
+  const price = i => { const rs = Yakka.forIngredient(i.name, '内用薬'); const su = Yakka.summary(rs);
+    return su ? `${Yakka.yen(su.min)}〜${Yakka.yen(su.max)}` : '処方なし'; };
+  return `<section class="panel"><h2>同じ目的の成分をくらべる：${esc(C.title)}</h2>
+    <p class="hint">${esc(C.lead)}</p>
+    <div class="cmp-wrap"><table class="cmp">
+      <thead><tr><th>成分</th><th>確認レベル</th>${C.cols.map(c => `<th>${esc(c)}</th>`).join('')}<th>処方での薬価</th></tr></thead>
+      <tbody>${rows.map(i => `<tr${i.name === ing.name ? ' class="me"' : ''}>
+        <th>${esc(i.name)}${i.otc.length ? `<span class="sub">${esc(i.otc[0])}</span>` : ''}</th>
+        <td>${tierBadge(i.tier, i.tiercond)}${i.tiercond ? `<span class="sub">${esc(i.tiercond)}の製品のみ。ほかは第2類か第3類</span>` : ''}</td>
+        ${C.cols.map((_, k) => `<td>${esc(i.cmp[k] || '―')}</td>`).join('')}
+        <td>${YAKKA.length ? esc(price(i)) : '<span class="sub">データ未取得</span>'}</td></tr>`).join('')}</tbody>
+    </table></div>
+    <p class="hint">${esc(C.src)}。最終的には、手元の箱の「してはいけないこと」で確かめてください。</p></section>`;
 }
 
 // 同じ効果群（薬効分類の上3桁）の中で、この成分がどのあたりの値段かを示す
@@ -122,8 +181,8 @@ function distRow(ing, kind) {
   if (!s || !s.cls) return '';
   const peers = Yakka.inClass(s.cls).filter(r => r[5] === mine[0][5]);
   if (peers.length < 4) return '';
-  return `<tr><th>同じ効果群の中</th><td>薬効分類 ${esc(s.cls)} の${peers.length}品目の中での位置${distMap(peers, mine, ing.name)}` +
-    `<span class="sub">値段が高い成分ほど効く、とはかぎりません。${secLink('price')}</span></td></tr>`;
+  return `<tr><th>薬価の位置</th><td>同じ薬効分類 ${esc(s.cls)} の${peers.length}品目の中で、この成分の薬価がどこにあるか${distMap(peers, mine, ing.name)}` +
+    `<span class="sub">これは<b>値段の位置だけ</b>を示す図です。効き目の順位ではありません。どちらを選ぶかは、下の「同じ目的の成分をくらべる」で見てください。${secLink('price')}</span></td></tr>`;
 }
 
 // 同じ成分の処方薬を国のリストから集める
@@ -144,7 +203,7 @@ function rxSummary(rows, kindFilter) {
 }
 
 function showDetail(o) {
-  let h = '', ing, title, world, tier, area, areaLabel, trayItem;
+  let h = '', ing, title, world, tier, area, areaLabel, trayItem, rxClassLabel = '';
   if (o.type === 'dict') {
     ing = o.ing; title = o.hit;
     const isRxName = ing.rx.includes(o.hit), isOtcName = ing.otc.includes(o.hit);
@@ -154,24 +213,36 @@ function showDetail(o) {
   } else {
     const [code, name, ingName, spec, price, kind] = o.row, c = classOf(code);
     ing = findIng(ingName); title = name; world = '処方薬（病院で処方される薬）'; tier = 'rx';
-    area = c.area; areaLabel = `${D.areas[area]}（薬効分類：${c.label}）`;
+    area = ing ? ing.area : c.area; areaLabel = D.areas[area]; rxClassLabel = c.label;
     trayItem = {name, ings: [ing ? ing.name : ingName], kind: 'rx'};
     const p = yen(price);
     h += `<tr><th>成分・規格</th><td>${esc(ingName)}｜${esc(spec)}｜${esc(kind)}</td></tr>`;
     if (p != null) h += `<tr><th>薬価</th><td>${esc(spec)}あたり ${fmt(p)}円。3割負担なら薬代は約${fmt(Math.round(p * 3) / 10)}円<span class="sub">診察代や薬局の調剤料などは別にかかります。${secLink('line')}</span></td></tr>`;
   }
   const g = ing ? D.groups[ing.group] : null;
-  const top = `<h2>${tierBadge(tier)}${esc(title)}</h2>
+  const top = `<h2>${tierBadge(tier, tier === 'rx' ? '' : (ing && ing.tiercond))}${esc(title)}</h2>
     <p class="what">${ing ? esc(ing.purpose) : '成分辞書に載っていない成分です。領域は国の薬効分類から表示しています。'}</p>`;
   let t = `<tr><th>種類</th><td>${esc(world)}</td></tr>`;
   t += `<tr><th>体の領域</th><td>${esc(areaLabel)}<span class="sub">${secLink(secForArea(area, ing?.group))}</span></td></tr>`;
+  if (ing && ing.uses && ing.uses.length)
+    t += `<tr><th>使われ方</th><td><ul class="flags">${ing.uses.map(u => `<li>・${esc(u)}</li>`).join('')}</ul>`
+       + `<span class="sub">1つの分子が、量や使う場所によっていくつもの目的に使われます。</span></td></tr>`;
+  if (rxClassLabel)
+    t += `<tr><th>国の届出上の分類</th><td>${esc(rxClassLabel)}（薬価リストの薬効分類）`
+       + `<span class="sub">${ing && ing.rxclass ? esc(ing.rxclass) : 'この分類は、その製品を届け出たときの主な目的で付けられます。成分が何をするかの説明ではありません。'}</span></td></tr>`;
   t += h;
   if (ing) {
     t += `<tr><th>有効成分</th><td>${esc(ing.name)}${g ? `<span class="sub">分類：${esc(g)}</span>` : ''}</td></tr>`;
     const tierTxt = tier === 'rx'
       ? (ing.tier === 'rx' ? '処方のみ。同じ成分の市販薬はありません（この資料の辞書の範囲で）。' : `処方薬。同じ成分の市販薬もあります（${esc(D.tiers[ing.tier])}）。`)
-      : esc(D.tiers[ing.tier]) + (ing.tier === 'box' ? '。製品ごとに第2類か第3類かが違うので、箱の表示が正解です。' : '');
-    t += `<tr><th>確認レベル</th><td>${tierTxt}<span class="sub">確認レベルは効き目の強さではなく、買うときに確かめることの多さです。${secLink('tier')}</span></td></tr>`;
+      : esc(D.tiers[ing.tier])
+        + (ing.tiercond ? `。ただしこの区分は<b>${esc(ing.tiercond)}</b>という条件つきで、条件から外れる製品は第2類か第3類になります。` : '');
+    t += `<tr><th>確認レベル</th><td>${tierTxt}`
+       + `<span class="sub">確認レベルは効き目の強さではなく、買うときに確かめることの多さです。${secLink('tier')}`
+       + (ing.tiersrc ? `<br>判定の根拠：${esc(ing.tiersrc)}` : '') + '</span></td></tr>';
+    if (ing.max1d)
+      t += `<tr><th>1日に使える上限</th><td>${esc(ing.max1d)}<span class="sub">${esc(ing.std || '国の承認基準')}で、1日に配合できる最大の量として定められている値です。`
+         + '成分ごとに桁が違いますが、これは効き目の順位ではなく、その分子が効く量が違うというだけです。</span></td></tr>';
     t += `<tr><th>市販薬の例</th><td>${esc(ing.otc.join('、') || 'なし')}</td></tr>`;
     t += `<tr><th>処方での薬名</th><td>${esc(ing.rx.join('、') || 'なし')}</td></tr>`;
     const sib = rxSummary(rxSiblings(ing));
@@ -180,8 +251,11 @@ function showDetail(o) {
     if (ing.flags.length) t += `<tr><th>注意の印</th><td><ul class="flags">${flagList(ing.flags)}</ul><span class="sub">${secLink('caution')}</span></td></tr>`;
     if (ing.note) t += `<tr><th>補足</th><td>${esc(ing.note)}</td></tr>`;
   }
-  $('#detail').innerHTML = top + `<table class="kv">${t}</table><p><button id="totray" class="ghost">並べて確かめるに入れる</button></p>`;
+  $('#detail').innerHTML = top + `<table class="kv">${t}</table><p><button id="totray" class="ghost">並べて確かめるに入れる</button></p>`
+    + (ing ? compareBlock(ing) : '')
+    + (ing ? pmdaBlock(ing.name, `「${ing.name}」が入っている市販薬の製品名は、国の検索ページで探せます。`) : '');
   $('#detail').hidden = false;
+  bindPmdaCopy($('#detail'));
   $('#totray').onclick = () => addTray(trayItem);
   $('#detail').scrollIntoView?.({behavior: 'smooth', block: 'start'});
 }
@@ -214,7 +288,7 @@ function boxScan() {
     <table class="kv">
     <tr><th>確認レベル（推定）</th><td>${tierBadge(tier)}${ranked.length ? `いちばん高いのは「${esc(ranked[0].name)}」の${TIERNAME[tier]}です。` : ''}<span class="sub">このページでは、入っている成分のうちいちばん高い確認レベルを、箱の確認レベルとして推定しています。配合の量によって区分が変わることもあるので、箱の表示が正解です。${secLink('box')}</span></td></tr>
     <tr><th>体の領域</th><td>${areas.map(a => esc(D.areas[a])).join('、')}<span class="sub">${secs.map(secLink).join('　')}</span></td></tr>
-    <tr><th>何をする成分か</th><td><ul class="flags">${BOXHITS.map(d => `<li>${tierBadge(d.tier)}<b>${esc(d.name)}</b>：${esc(d.purpose)}</li>`).join('')}</ul></td></tr>
+    <tr><th>何をする成分か</th><td><ul class="flags">${BOXHITS.map(d => `<li>${tierBadge(d.tier, d.tiercond)}<b>${esc(d.name)}</b>：${esc(d.purpose)}</li>`).join('')}</ul></td></tr>
     ${flags.length ? `<tr><th>注意の印</th><td><ul class="flags">${flagList(flags)}</ul><span class="sub">${secLink('caution')}</span></td></tr>` : ''}
   </table>
   <p class="hint">辞書にない成分（ビタミンや生薬など）はここには出ません。</p>

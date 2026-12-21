@@ -58,3 +58,27 @@ ul.flags{margin:0;padding:0;list-style:none}ul.flags li{margin:4px 0}
 main.cab > .hint:last-child{margin-top:32px}
 
 @media (max-width:700px){main.cab{padding:28px 16px 80px}.panel{padding:18px 16px}.tabs{display:flex}.tab{flex:1;font-size:14px;padding:8px 6px}table.kv th{width:6.5em;white-space:normal}}
+
+/* 同じ目的の成分をくらべる表 */
+#detail .panel{margin:24px 0 0;padding:20px 0 0;border:0;border-top:1px solid var(--line);border-radius:0}
+#detail .panel h2{font-size:18px;margin-bottom:8px}
+.cmp-wrap{overflow-x:auto;margin:12px 0}
+table.cmp{border-collapse:collapse;font-size:14px;min-width:680px;width:100%}
+table.cmp th,table.cmp td{border-bottom:1px solid var(--line);padding:10px 12px;text-align:left;vertical-align:top}
+table.cmp thead th{background:var(--soft);font-size:12.5px;color:var(--muted);white-space:nowrap;border-bottom:1px solid var(--line-strong)}
+table.cmp tbody th{font-weight:700;white-space:nowrap}
+table.cmp tbody th .sub{font-weight:400;font-size:12.5px}
+table.cmp tr.me{background:var(--accent-soft)}
+table.cmp tr.me th{color:var(--accent)}
+table.cmp{min-width:820px}
+table.cmp th[scope],table.cmp tbody th{min-width:9.5em}
+table.cmp td:nth-child(3){min-width:13em}
+table.cmp td:last-child,table.cmp td:nth-last-child(2){min-width:8em}
+
+.pmda-row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:14px 0}
+.pmda-term{background:var(--soft);border-radius:6px;padding:5px 10px;font-size:15px}
+.pmda-steps{margin:10px 0 14px;padding-left:1.3em}
+.pmda-steps li{margin:5px 0}
+a.btn{display:inline-block;background:var(--accent);color:#fff;border-radius:8px;padding:8px 14px;
+  text-decoration:none;font-size:14px;font-weight:600}
+a.btn:hover{filter:brightness(.94)}

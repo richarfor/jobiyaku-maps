@@ -1,6 +1,6 @@
 /* ---- 色（図のSVGが使う --cds-* はそのまま） ---- */
 :root{
-  --cds-text-primary:#1c1c1a;--cds-text-secondary:#5f5e59;--cds-chart-axis:#b9b7ae;--cds-chart-grid:#e3e1da;--cds-chart-reference-tint:#f1f0ec;
+  --cds-text-primary:#1c1c1a;--cds-text-secondary:#5f5e59;--cds-chart-axis:#b9b7ae;--cds-chart-grid:#e3e1da;--cds-chart-reference-tint:#f1f0ec;--cds-bg-surface:#ffffff;
   --cds-chart-categorical-1:#2c76d2;--cds-chart-categorical-2:#e8673a;--cds-chart-categorical-3:#27a37a;--cds-chart-categorical-4:#0f2f63;--cds-chart-categorical-5:#d24f86;
   --cds-chart-status-good:#21a33b;--cds-chart-status-warning:#f0a91f;--cds-chart-status-critical:#d93c3c;
   --bg:#ffffff;--side:#fafaf8;--card:#ffffff;--soft:#f6f5f2;--line:#e7e5df;--line-strong:#d6d3cb;
@@ -9,7 +9,7 @@
   --font:"Inter","Noto Sans JP",-apple-system,BlinkMacSystemFont,"Hiragino Sans","Yu Gothic UI",sans-serif;
 }
 @media (prefers-color-scheme:dark){:root{
-  --cds-text-primary:#ecebe6;--cds-text-secondary:#a8a69e;--cds-chart-axis:#6c6a63;--cds-chart-grid:#3a3934;--cds-chart-reference-tint:#2a2925;
+  --cds-text-primary:#ecebe6;--cds-text-secondary:#a8a69e;--cds-chart-axis:#6c6a63;--cds-chart-grid:#3a3934;--cds-chart-reference-tint:#2a2925;--cds-bg-surface:#1c1b19;
   --cds-chart-categorical-1:#5b9bea;--cds-chart-categorical-2:#f08a62;--cds-chart-categorical-3:#4cc79b;--cds-chart-categorical-4:#8fb0e8;--cds-chart-categorical-5:#ec7fab;
   --bg:#171715;--side:#1c1c1a;--card:#1f1f1c;--soft:#24241f;--line:#33322d;--line-strong:#46443d;
   --text:#ecebe6;--muted:#a8a69e;--faint:#7d7b73;--accent:#6ea5f0;--accent-soft:#1f2d42;
