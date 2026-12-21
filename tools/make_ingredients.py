@@ -2,14 +2,14 @@ import json, re
 from official import resolve
 A={'brain':'脳・神経・こころ','pain':'熱・痛み','nose':'目・鼻・アレルギー','lung':'のど・咳・肺','stomach':'胃','gut':'腸','skin':'皮膚','muscle':'筋肉・関節（外用）','heart':'心臓・血管・代謝','infection':'感染症','hormone':'ホルモン・免疫・がん','kampo':'漢方','urinary':'泌尿器・生殖','vitamin':'栄養・ビタミン','other':'その他'}
 R=[]
-def add(name,tier,area,group,purpose,otc=(),rx=(),flags=(),note='',cmp=None,uses=(),rxclass='',max1d='',std=''):
+def add(name,tier,area,group,purpose,otc=(),rx=(),flags=(),note='',cmp=None,uses=(),rxclass='',max1d='',std='',alias=()):
     # tier: 'rx' なら処方専用。それ以外の値は使わず、確認レベルは国の区分リストから決める
     # cmp: 比較表の値（CMP の cols と同じ並び）／uses: 1つの成分の複数の使われ方
     # rxclass: 処方での薬効分類の呼び名と、市販での使われ方がずれている場合の説明
     # max1d: 承認基準の別表に定められた1日最大分量／std: その基準の名前
     lv,cond,src = resolve(name, rxonly=(tier=='rx'), kampo=(area=='kampo'))
     R.append(dict(name=name,tier=lv,tiercond=cond,tiersrc=src,area=area,group=group,purpose=purpose,
-                  otc=list(otc),rx=list(rx),flags=list(flags),note=note,
+                  otc=list(otc),rx=list(rx),flags=list(flags),note=note,alias=list(alias),
                   cmp=list(cmp) if cmp else [],uses=list(uses),rxclass=rxclass,max1d=max1d,std=std))
 # 熱・痛み
 add('ロキソプロフェン','S','pain','nsaid','痛み・熱・腫れを抑える（NSAIDs）',['ロキソニンS'],['ロキソニン'],['15','妊'],'指定第2類への変更を審議中（2026年10月時点で継続審議）',cmp=['NSAIDs','あり','15歳未満／解熱鎮痛薬・かぜ薬でぜんそくを起こしたことがある人／胃・十二指腸潰瘍、肝臓病、腎臓病、心臓病などの持病／血液の異常／出産予定日12週以内の妊婦'])
@@ -137,7 +137,7 @@ add('アシクロビル','box','infection','antiviral','ヘルペスウイルス
 add('トラネキサム酸','box','lung','anti-inflam','のどの痛み・はれ、口内炎の炎症を抑える（抗炎症成分）',['ペラックT錠'],['トランサミン'],[],max1d='750mg',std='かぜ薬の製造販売承認基準 別表1',
     uses=['のど・扁桃の痛み、はれ、赤みを抑える（市販・処方）','口内炎の痛みを抑える（市販・処方）','湿疹・じんましんの赤み、はれ、かゆみを抑える（処方）','出血を止める（処方）'],
     rxclass='処方では出血を止める薬として使われることが多く、薬価リストでは「止血剤」に分類されます。市販では、のどの炎症を抑える成分として配合されます。どちらも同じ分子で、プラスミンという酵素の働きを抑えるという仕組みも同じです。')
-add('グリチルリチン酸二カリウム','box','lung','anti-inflam','のどや粘膜の炎症を抑える（甘草由来の抗炎症成分）',[],[],[],'とりすぎると、むくみや血圧上昇が起きることがあります。',max1d='39mg（グリチルリチン酸として）',std='かぜ薬の製造販売承認基準 別表1')
+add('グリチルリチン酸二カリウム','box','lung','anti-inflam','のどや粘膜の炎症を抑える（甘草由来の抗炎症成分）',[],[],[],'とりすぎると、むくみや血圧上昇が起きることがあります。',max1d='39mg（グリチルリチン酸として）',std='かぜ薬の製造販売承認基準 別表1',alias=['グリチルリチン酸'])
 add('セチルピリジニウム塩化物','box','lung','antiseptic','のどや口の中の細菌を減らす（殺菌成分。トローチやうがい薬に多い）')
 # 漢方・配合
 add('葛根湯','box','kampo','kampo','かぜの引き始め（寒気があり汗が出ていない）',['葛根湯'],['ツムラ葛根湯エキス顆粒'])
@@ -209,12 +209,13 @@ CMP={
  'pain':{'title':'熱・痛みを抑える成分','members':['ロキソプロフェン','イブプロフェン','アスピリン','アセトアミノフェン','エテンザミド'],
    'cols':['系統','腫れを抑える力','使えない人（主なもの）'],
    'lead':'市販薬の箱に書かれた効能・効果は、この4成分（ロキソプロフェン・イブプロフェン・アスピリン・アセトアミノフェン）でほぼ同じです。違いは「使えない人」と確認レベルに出ます。',
-   'src':'出典：厚生労働省「解熱鎮痛薬4成分の比較資料」'},
+   'src':'出典：厚生労働省「解熱鎮痛薬4成分の比較資料」','short':'熱・痛み'},
 }
 # ───────────────────────────────────────────────────────────────
 # 同じ目的で棚に並ぶ成分の比較表。
 # 「熱・痛み」だけは、使えない人を厚生労働省の比較資料から手で書いている。
 # ほかの棚は、各成分の記録（はたらき・1日最大分量・注意の印・確認レベル）から組み立てる。
+SHORT={'pain': '熱・痛み', 'antihist': '鼻水・くしゃみ', 'cough': 'せき', 'expect': 'たん', 'throat': 'のどの炎症', 'acid': '胃酸', 'lax': '便秘'}
 FLAGTXT={'濫':'濫用のおそれがある成分','15':'15歳未満は使えない','妊':'妊娠後期は使えない',
          '眠':'眠くなることがある','光':'光線過敏に注意'}
 AUTO=[
@@ -268,7 +269,7 @@ for key,title,members,lead,src in AUTO:
         r['cmp']=[feat,
                   r['max1d'] or '―',
                   '／'.join(FLAGTXT.get(f,f) for f in r['flags']) or '―']
-    CMP[key]=dict(title=title,members=ms,cols=cols,lead=lead,src=src)
+    CMP[key]=dict(title=title,short=SHORT.get(key,title),members=ms,cols=cols,lead=lead,src=src)
     for nm in ms: _byname[nm]['cmpkey']=key
 
 GROUPS={'nsaid':'飲み薬のNSAIDs（痛み止め）','apap':'アセトアミノフェン','antihist':'抗ヒスタミン成分','acid':'胃酸を抑える薬','sedative':'眠くなる鎮静成分','antitussive':'咳止め成分','lax-stim':'刺激性の便秘薬','anticoagulant':'血栓を防ぐ薬','ssri':'SSRI','hypnotic':'睡眠薬','combo-cold':'総合感冒薬','anti-inflam':'のどの炎症を抑える成分','antiseptic':'殺菌成分'}
