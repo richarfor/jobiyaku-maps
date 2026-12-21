@@ -3,7 +3,7 @@ import re, html, pathlib, markdown
 ROOT = pathlib.Path(__file__).resolve().parent
 SITE = ROOT.parent / 'docs'
 md = (ROOT / 'doc.md').read_text(encoding='utf-8')
-md = re.sub(r'^Dec 20, 2026 · @\S+\s*$', '最終更新：2026年12月20日', md, flags=re.M)
+md = re.sub(r'^Dec 20, 2026 · @\S+\s*$', '最終更新：2026年12月21日', md, flags=re.M)
 pat = re.compile(r'^\*Diagram\[(\w+)\]: (.*) \((.*)\)\*\s*$', re.M)
 used = []
 def strip_html(svg, cap):
