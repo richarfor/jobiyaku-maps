@@ -32,6 +32,7 @@ const secLink = k => SEC[k] ? `<a href="${SEC[k].page}#${encodeURI(SEC[k].id)}">
 const AREA_SEC = ['pain', 'cold', 'lung', 'nose', 'stomach', 'gut', 'skin', 'muscle'];
 const secForArea = (area, group) => group === 'combo-cold' ? 'cold' : (AREA_SEC.includes(area) ? area : 'rx');
 
+let MAKERS = new Map(), MAKERMETA = null;
 let D = null, YAKKA = [], YMETA = null, byAlias = new Map(), yByIng = new Map(), ALIASES = [];
 const $ = s => document.querySelector(s);
 const norm = s => (s || '').normalize('NFKC').replace(/[\s　・（）()「」]/g, '').replace(/[ぁ-ゖ]/g, c => String.fromCharCode(c.charCodeAt(0) + 0x60)).toLowerCase();
@@ -62,6 +63,10 @@ const flagList = fs => fs.length ? fs.map(f => `<li><span class="flag">【${esc(
 async function boot() {
   D = await (await fetch('data/ingredients.json')).json();
   AREA_ORDER = Object.keys(D.areas);
+  // 会社の型（tools/make_makers.py が作る）。無ければ会社欄は今までどおり名前だけ出す
+  try { const mk = await (await fetch('data/makers.json')).json();
+        MAKERS = new Map(mk.makers.map(m => [m.name, m])); MAKERMETA = mk; }
+  catch { MAKERS = new Map(); }
   for (const t of D.tiers) { TIERNAME[t.code] = t.label; TORDER[t.code] = t.rank; TIERDESC[t.code] = t.desc; }
   for (const ing of D.ingredients) for (const a of [ing.name, ...ing.otc, ...ing.rx, ...(ing.alias || [])]) if (a) byAlias.set(norm(a), ing);
   // 「（外用）」などを外した名前は、先に出てくる成分（飲み薬）を優先する
@@ -274,23 +279,29 @@ function prodCards(list, opt) {
     for (const k of ks) by[k] = (by[k] || []).slice().sort().join('、');
     return by;
   });
-  // すべての製品で同じ値になっている棚は、見比べる必要がない。薄くして後ろに下げる
-  const same = {};
-  for (const k of ks) same[k] = list.length > 1 && cells.every(c => c[k] === cells[0][k]);
-  const diffKeys = ks.filter(k => !same[k]);
+  // 基準は、いま見ている製品（指定が無ければ先頭）。各欄は基準と比べて同じか違うかで出し分ける。
+  // 一覧全体で割れているかで決めると、並んでいる2つが同じでも濃い字になり、読み手が混乱する。
+  let ri = opt.ref ? list.findIndex(pr => pr.name === opt.ref) : 0;
+  if (ri < 0) ri = 0;
+  const base = cells[ri], refName = list[ri] && list[ri].name;
+  const diffKeys = ks.filter(k => cells.some((c, n) => n !== ri && c[k] !== base[k]));
   const note = list.length > 1
     ? `<p class="hint difflegend">${diffKeys.length
-        ? `<b>濃い字のところが、製品によって違うところ</b>です（${diffKeys.map(k => esc(D.compare[k].short)).join('、')}）。薄い字は全部の製品で同じです。`
-        : '並べた製品は、分かっている範囲では同じ成分でした。'}</p>`
+        ? `<b>${esc(refName)}</b> とくらべて<b>違うところが濃い字</b>、同じところは薄い字です。`
+          + `ここで違いが出るのは${diffKeys.map(k => esc(D.compare[k].short)).join('、')}の欄です。`
+        : `分かっている範囲では、並べた製品の成分の顔ぶれは <b>${esc(refName)}</b> と同じでした。`}</p>`
     : '';
   return note + `<div class="pcards">${list.map((pr, n) => {
-    const by = cells[n];
+    const by = cells[n], isRef = n === ri;
     const yenOK = pr.yen != null && pr.ycov && pr.ycov[0] >= 2 && pr.ycov[0] / pr.ycov[1] >= 0.5;
-    return `<article class="pcard${opt.highlight === pr.name ? ' me' : ''}">
-      <header><h3>${esc(pr.name)}</h3>${tierBadge(prodTier(pr), pr.rtier ? '' : null)}</header>
+    return `<article class="pcard${isRef ? ' me' : ''}">
+      <header><h3>${esc(pr.name)}</h3>${isRef && list.length > 1 ? '<span class="refmark">基準</span>' : ''}${tierBadge(prodTier(pr), pr.rtier ? '' : null)}</header>
       ${pr.maker ? `<p class="maker">${esc(pr.maker.replace(/^製造販売元／/, ''))}</p>` : ''}
-      <dl>${ks.map(k => `<dt${same[k] ? ' class="same"' : ''}>${esc(D.compare[k].short)}</dt>`
-        + `<dd class="${same[k] ? 'same' : 'diff'}${by[k] ? '' : ' none'}">${by[k] ? esc(by[k]) : '—'}</dd>`).join('')}</dl>
+      <dl>${ks.map(k => {
+        const sameAsRef = isRef || by[k] === base[k];
+        return `<dt${sameAsRef ? ' class="same"' : ''}>${esc(D.compare[k].short)}</dt>`
+          + `<dd class="${sameAsRef ? 'same' : 'diff'}${by[k] ? '' : ' none'}">${by[k] ? esc(by[k]) : '—'}</dd>`;
+      }).join('')}</dl>
       ${yenOK ? `<p class="yen">中身の処方換算　<b>1日分 約${pr.yen.toLocaleString()}円</b></p>` : ''}
       ${opt.remove ? `<button class="ghost del" data-id="${opt.remove(pr)}">外す</button>` : ''}
     </article>`;
@@ -307,7 +318,7 @@ function shelfBlock(pr) {
   const list = [pr, ...peers.slice(0, 14)];
   return `<section class="panel"><h2>同じ棚の製品をくらべる</h2>
     <p class="hint">この製品と、手当てする症状が重なる製品を並べました。成分は索引で分かっている範囲だけなので、空欄は「入っていない」ではなく「この索引では分からない」です。箱の成分欄で確かめてください。</p>
-    ${prodCards(list, {highlight: pr.name})}
+    ${prodCards(list, {ref: pr.name})}
     <p class="hint">症状がいくつも重なっているときは、埋まっている欄が多い製品のほうが1箱で足ります。症状が1つだけなら、その欄だけ埋まっている製品のほうが余計な成分を飲まずに済みます。${secLink('tier')}</p></section>`;
 }
 // 症状から製品を探す
@@ -384,6 +395,20 @@ function sameBlock(pr) {
     </section>`;
 }
 
+// 箱の表記「製造販売元／○○（株），販売会社／△△」から、作っている会社だけを取り出す
+const makerKey = m => (m || '').replace(/^製造販売元／/, '').split(/[,，]/)[0]
+  .replace(/（株）|\(株\)|株式会社|有限会社|\s/g, '').trim();
+function makerNote(m) {
+  const k = makerKey(m), info = MAKERS.get(k);
+  if (!info) return '';
+  const bits = [`この索引では${info.n}製品`, `自社の名前で売るのが${info.own}%`];
+  if (info.kampo >= 50) bits.push(`漢方製剤が${info.kampo}%`);
+  if (info.yen) bits.push(`中身の処方換算の平均は約${Math.round(info.yen)}円`);
+  if (info.switch) bits.push('要指導医薬品（スイッチOTC）を持つ');
+  return `<span class="sub"><b>${esc(info.type)}</b>の会社です。${esc(bits.join('、'))}。`
+       + `${secLink('makers')}</span>`;
+}
+
 function prodDetail(pr) {
   const ings = prodIngs(pr), tier = prodTier(pr);
   // 開いた製品を比較の起点にする。これで「もとの薬」が常に手元にある
@@ -401,7 +426,7 @@ function prodDetail(pr) {
        + `実際の配合量は箱の中の説明書にしかないので、全製品を同じ条件（承認基準の1日最大分量）でそろえた比較です。`
        + `金額の大小は効き目の順位ではありません。${secLink('price')}</span></td></tr>`;
   t += `<tr><th>種類</th><td>市販薬（製品名）</td></tr>`
-        + `<tr><th>製造販売業者</th><td>${esc(pr.maker || '―')}</td></tr>`;
+        + `<tr><th>製造販売業者</th><td>${esc(pr.maker || '―')}${makerNote(pr.maker)}</td></tr>`;
   const FLAG = {
     kanzo: ['甘草由来の成分が入っています', '漢方薬やほかのかぜ薬と一緒に飲むと、甘草の成分が重なります。むくみ、血圧の上昇、手足の脱力やこむら返りが出たら、これを疑ってください。'],
     maou:  ['マオウが入っています', '麻黄にはエフェドリン類が含まれます。動悸や不眠が出ることがあり、心臓や甲状腺の病気がある人は注意が要ります。'],
@@ -635,7 +660,8 @@ function renderTray() {
   const asCards = TRAY.filter(it => prodGroups(it.prod || {ing: it.ings}).length);
   $('#traycards').innerHTML = asCards.length > 1
     ? prodCards(asCards.map(it => ({...(it.prod || {}), name: it.name, ing: it.ings})),
-                {remove: pr => (TRAY.find(x => x.name === pr.name) || {}).id})
+                {ref: (TRAY.find(x => x.origin) || asCards[0] || {}).name,
+                 remove: pr => (TRAY.find(x => x.name === pr.name) || {}).id})
     : '';
   $('#traycards').querySelectorAll('.del').forEach(b => b.onclick = () => {
     TRAY = TRAY.filter(x => String(x.id) !== b.dataset.id); renderTray();

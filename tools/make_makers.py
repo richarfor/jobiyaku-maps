@@ -5,6 +5,8 @@
 「販売会社」の書かれ方を数えるだけなので、索引を増やせば図も自動で変わる。
 """
 import json, pathlib, re, collections
+from svgtext import esc, wrap, textw, lines as svglines
+import switch_otc
 
 ROOT = pathlib.Path(__file__).resolve().parent
 P = json.loads((ROOT.parent / 'docs' / 'data' / 'products.json').read_text(encoding='utf-8'))
@@ -17,90 +19,143 @@ def split(rec):
     other = bool(re.search(r'(販売会社|発売元|販売元)／', m))
     return re.sub(r'（株）|\(株\)|株式会社|有限会社|\s', '', mk).strip(), other
 
-agg = collections.defaultdict(lambda: dict(n=0, other=0, yens=[], cls=collections.Counter()))
+agg = collections.defaultdict(lambda: dict(n=0, other=0, yens=[], cls=collections.Counter(), kampo=0))
 for rec in P['products']:
     mk, other = split(rec)
     if not mk: continue
     a = agg[mk]; a['n'] += 1; a['other'] += other
     for c in rec[3]: a['cls'][CLASSES[c]] += 1
+    a['kampo'] += 'kampo' in (rec[7] or [])
     if rec[5] is not None and rec[6] and rec[6][0] >= 2 and rec[6][0] / rec[6][1] >= 0.5:
         a['yens'].append(rec[5])
 
+# スイッチOTC（要指導医薬品）を持つ会社。会社名の書き方が索引と違うので、短いほうで前方一致を見る
+SWITCH = {c['name'] for c in switch_otc.companies()}
+def has_switch(name):
+    return any(name.startswith(x) or x.startswith(name) for x in SWITCH)
+
 MIN = 40    # 索引での製品数がこれ以上の会社だけを図に出す
 YMIN = 5    # 中身の平均は、これ以上の製品で出せたときだけ示す
+
 rows = []
 for mk, a in agg.items():
     if a['n'] < MIN: continue
-    rows.append(dict(name=mk, n=a['n'], other=round(a['other'] / a['n'] * 100),
+    top = a['cls'].most_common(1)[0][0] if a['cls'] else ''
+    rows.append(dict(name=mk, n=a['n'],
+                     own=round(100 - a['other'] / a['n'] * 100),      # 自社の名前で売る割合
+                     kampo=round(a['kampo'] / a['n'] * 100),          # 漢方製剤の割合
+                     width=len(a['cls']),                             # 扱っている薬効分類の数
+                     top=top,
+                     switch=has_switch(mk),
                      yen=round(sum(a['yens']) / len(a['yens']), 1) if len(a['yens']) >= YMIN else None,
-                     ycount=len(a['yens']),
-                     top=a['cls'].most_common(1)[0][0] if a['cls'] else ''))
-rows.sort(key=lambda r: (-r['other'], -r['n']))
+                     ycount=len(a['yens'])))
+rows.sort(key=lambda r: -r['n'])
 
-# 他社名義の割合で3つの層に分ける。しきい値は、分布に実際に空きがあるところに置く
-def tier_of(r): return 0 if r['other'] >= 50 else (1 if r['other'] >= 10 else 2)
-TIERS = [
-    ('他社の名前で売られる製品が半分以上',
-     '受託製造が主な会社。箱のブランドと作っている会社が違うことが多い'),
-    ('一部が他社の名前で売られる',
-     '自社ブランドを持ちながら、他社の製品も請け負っている会社'),
-    ('ほぼ自社の名前で売る',
-     '自社ブランドで売り切る会社。広告で名前を見るのはたいていここ'),
+# 2つの軸で4つの型に分ける。しきい値は50%（半分より多いか少ないか）
+def archetype(r):
+    if r['own'] >= 50 and r['kampo'] < 50:  return 0
+    if r['own'] >= 50 and r['kampo'] >= 50: return 1
+    if r['own'] < 50 and r['kampo'] >= 50:  return 2
+    return 3
+
+TYPES = [
+    ('自社ブランドの西洋薬', 'var(--cds-chart-status-good)',
+     '自分の名前で、かぜ薬や痛み止めを売る会社。広告で名前を見るのはここ'),
+    ('自社ブランドの漢方・生薬', 'var(--cds-chart-categorical-1)',
+     '自分の名前で、漢方薬を売る会社。扱う棚はせまいが、そこでは深い'),
+    ('漢方・生薬の受託', 'var(--cds-chart-categorical-3)',
+     '漢方薬を、他社の名前で作る会社。箱のブランドとは別の会社'),
+    ('西洋薬の受託', 'var(--cds-chart-categorical-2)',
+     'かぜ薬や外用薬を、他社の名前で作る会社。製品数は大手より多いことがある'),
 ]
 
-def esc(t): return t.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
+TITLE = '市販薬の会社は、「誰の名前で売るか」と「何を作るか」で4つに分かれる'
 
-def draw(width, per_row, fname):
-    PAD, GAP, CH = 24, 8, 54
-    bw = (width - PAD * 2 - (per_row - 1) * GAP) / per_row
-    lines, y = [], 56
-    for ti, (head, note) in enumerate(TIERS):
-        mem = [r for r in rows if tier_of(r) == ti]
+
+def draw(width, fname):
+    """会社ごとの数値を、型でまとめて並べる。
+    散布図にすると自社ブランドの西洋薬が右下に固まって名前が読めないので、
+    棒の長さで見比べる形にしている。"""
+    PAD = 24
+    narrow = width < 500
+    # 列：(見出し, 値を取る関数, 最大値, 表示文字, 色)
+    COLS = ([('製品数', lambda r: r['n'], max(r['n'] for r in rows), lambda r: str(r['n'])),
+             ('自社の名前で売る', lambda r: r['own'], 100, lambda r: f"{r['own']}%"),
+             ('漢方製剤', lambda r: r['kampo'], 100, lambda r: f"{r['kampo']}%"),
+             ('中身の処方換算（1日）', lambda r: r['yen'] or 0, 60,
+              lambda r: (f"約{r['yen']:.0f}円" if r['yen'] else '―'))]
+            if not narrow else
+            [('製品数', lambda r: r['n'], max(r['n'] for r in rows), lambda r: str(r['n'])),
+             ('自社の名前で売る', lambda r: r['own'], 100, lambda r: f"{r['own']}%"),
+             ('漢方製剤', lambda r: r['kampo'], 100, lambda r: f"{r['kampo']}%")])
+    NW = 112 if not narrow else 92
+    CW = (width - PAD * 2 - NW - 14) / len(COLS)
+    BW = CW - (58 if not narrow else 44)      # 棒の長さにあてる幅
+    RH = 19
+
+    HEAD, hh = svglines(TITLE, PAD, 26, width - PAD * 2, 15, 19,
+                        fill='var(--cds-text-primary)', fw=600)
+    SUB, sh = svglines('棒の長さは、その列のいちばん大きい会社を目いっぱいとしたときの割合です。'
+                       '★は要指導医薬品（スイッチOTC）を持つ会社。',
+                       PAD, 26 + hh, width - PAD * 2, 11.5, 14)
+    y = 20 + hh + sh
+    g = []
+    # 列の見出し
+    for ci, (lab, *_r) in enumerate(COLS):
+        cx = PAD + NW + 14 + ci * CW
+        g.append(f'<text x="{cx:.1f}" y="{y + 10}" font-size="11" '
+                 f'fill="var(--cds-text-secondary)">{esc(lab)}</text>')
+    y += 18
+    for ti, (tlab, col, tnote) in enumerate(TYPES):
+        mem = sorted([r for r in rows if archetype(r) == ti], key=lambda r: -r['n'])
         if not mem: continue
-        lines.append(f'<text x="{PAD}" y="{y + 13}" font-size="13" font-weight="700" '
-                     f'fill="var(--cds-text-primary)">{esc(head)}</text>'
-                     f'<text x="{PAD}" y="{y + 30}" font-size="11" '
-                     f'fill="var(--cds-text-secondary)">{esc(note)}</text>')
-        y += 40
-        for i, r in enumerate(mem):
-            cx = PAD + (i % per_row) * (bw + GAP)
-            cy = y + (i // per_row) * (CH + GAP)
-            # 色は層ごと。濃さは他社名義の割合
-            col = ('var(--cds-chart-categorical-2)', 'var(--cds-chart-categorical-1)',
-                   'var(--cds-chart-status-good)')[ti]
-            sub = f'製品{r["n"]}　他社名義{r["other"]}%'
-            amt = (f'中身平均 約{r["yen"]:.0f}円（{r["ycount"]}製品）' if r['yen']
-                   else f'中身の平均は出していない（{r["ycount"]}製品のみ）')
-            lines.append(
-                f'<rect x="{cx:.1f}" y="{cy}" width="{bw:.1f}" height="{CH}" rx="8" fill="{col}" '
-                f'fill-opacity="0.11" stroke="{col}" stroke-width="1.25"/>'
-                f'<text x="{cx + 10:.1f}" y="{cy + 18}" font-size="12.5" font-weight="700" '
-                f'fill="var(--cds-text-primary)">{esc(r["name"][:11])}</text>'
-                f'<text x="{cx + 10:.1f}" y="{cy + 33}" font-size="11" '
-                f'fill="var(--cds-text-secondary)">{esc(sub)}</text>'
-                f'<text x="{cx + 10:.1f}" y="{cy + 48}" font-size="11" '
-                f'fill="var(--cds-text-secondary)">{esc(amt)}</text>')
-        y += ((len(mem) + per_row - 1) // per_row) * (CH + GAP) + 10
-    note = [f'この資料の市販薬の索引（{len(P["products"]):,}製品）で、製品数が{MIN}以上の{len(rows)}社。',
-            '「他社名義」は、PMDAの表示に販売会社・発売元が別に書かれている製品の割合です。',
-            '「中身平均」は、中身の処方換算が出せた製品だけの平均で、出せない漢方などは除いています。']
-    if per_row == 1: note = [t for n in note for t in (n[:30], n[30:]) if t]
-    svg = (f'<svg viewBox="0 0 {width} {y + 14 + len(note) * 14}" role="img" aria-label="製造販売会社の地図" '
+        hd, h1 = svglines(f'{tlab}（{len(mem)}社）', PAD + 13, y + 11, width - PAD * 2 - 13, 12,
+                          16, fill='var(--cds-text-primary)', fw=700)
+        nt, h2 = svglines(tnote, PAD + 13, y + 11 + h1, width - PAD * 2 - 13, 11, 14)
+        g.append(f'<rect x="{PAD}" y="{y}" width="5" height="{h1 + h2 + 4:.0f}" rx="2.5" '
+                 f'fill="{col}"/>' + hd + nt)
+        y += h1 + h2 + 8
+        for r in mem:
+            g.append(f'<text x="{PAD}" y="{y + 13}" font-size="11" '
+                     f'fill="var(--cds-text-primary)">{esc(r["name"][:8])}</text>')
+            if r['switch']:
+                g.append(f'<text x="{PAD + NW - 10}" y="{y + 13}" font-size="11" '
+                         f'fill="{col}">★</text>')
+            for ci, (_l, get, mx, fmt) in enumerate(COLS):
+                cx = PAD + NW + 14 + ci * CW
+                v = get(r)
+                g.append(f'<rect x="{cx:.1f}" y="{y + 4}" width="{BW:.1f}" height="10" rx="3" '
+                         f'fill="var(--cds-chart-axis)" fill-opacity="0.13"/>')
+                if v:
+                    g.append(f'<rect x="{cx:.1f}" y="{y + 4}" width="{BW * min(v, mx) / mx:.1f}" '
+                             f'height="10" rx="3" fill="{col}" fill-opacity="0.55"/>')
+                g.append(f'<text x="{cx + BW + 6:.1f}" y="{y + 13}" font-size="11" '
+                         f'fill="var(--cds-text-secondary)">{esc(fmt(r))}</text>')
+            y += RH
+        y += 10
+    note = [t for n in
+            [f'この資料の市販薬の索引（{len(P["products"]):,}製品）で、製品数が{MIN}以上の{len(rows)}社。'
+             f'索引はかぜ薬まわりの成分で集めたものなので、各社の事業全体ではありません。',
+             '「自社の名前で売る」は、PMDAの表示に販売会社・発売元が別に書かれていない製品の割合です。',
+             f'「中身の処方換算」は、算出できた製品が{YMIN}件以上ある会社だけに書いています。'
+             '金額の大小は効き目の順位ではありません。']
+            for t in wrap(n, width - PAD * 2, 11)]
+    foot = ''.join(f'<text x="{PAD}" y="{y + 12 + i * 14}" font-size="11" '
+                   f'fill="var(--cds-text-secondary)">{esc(t)}</text>' for i, t in enumerate(note))
+    H = y + 16 + 14 * len(note)
+    svg = (f'<svg viewBox="0 0 {width} {H:.0f}" role="img" aria-label="市販薬の会社の立ち位置" '
            f'xmlns="http://www.w3.org/2000/svg" font-family="inherit">'
-           f'<text x="{PAD}" y="26" font-size="15" font-weight="600" fill="var(--cds-text-primary)">'
-           f'箱の「製造販売元」に出てくる会社を、売り方で分けると3つの層になる</text>'
-           f'<text x="{PAD}" y="44" font-size="11.5" fill="var(--cds-text-secondary)">'
-           f'規模の順位ではありません。会社の立ち位置の違いです。</text>'
-           + ''.join(lines)
-           + ''.join(f'<text x="{PAD}" y="{y + 16 + i * 14}" font-size="11" '
-                     f'fill="var(--cds-text-secondary)">{esc(t)}</text>' for i, t in enumerate(note))
-           + '</svg>')
+           + HEAD + SUB + ''.join(g) + foot + '</svg>')
     (ROOT / fname).write_text(svg, encoding='utf-8')
 
-draw(760, 3, 'svg/x13.svg')
-draw(340, 1, 'svg_m/x13.svg')
+
+draw(760, 'svg/x13.svg')
+draw(340, 'svg_m/x13.svg')
+for r in rows: r['type'] = TYPES[archetype(r)][0]
 (ROOT.parent / 'docs' / 'data' / 'makers.json').write_text(
-    json.dumps(dict(min_products=MIN, makers=rows), ensure_ascii=False, separators=(',', ':')),
-    encoding='utf-8')
-print(f'会社の地図：{len(rows)}社（索引の製品数{MIN}以上）／層ごとの数 '
-      + '/'.join(str(sum(1 for r in rows if tier_of(r) == t)) for t in range(3)))
+    json.dumps(dict(min_products=MIN, min_yen_samples=YMIN,
+                    types=[t[0] for t in TYPES], makers=rows),
+               ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
+print('会社の地図：{}社／型ごとの数 {}／スイッチOTCあり {}社'.format(
+    len(rows), '/'.join(str(sum(1 for r in rows if archetype(r) == t)) for t in range(4)),
+    sum(1 for r in rows if r['switch'])))
