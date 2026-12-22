@@ -532,6 +532,56 @@ const makerKey = m => (m || '').replace(/^製造販売元／/, '').split(/[,，]
 // ───────── 会社を調べる ─────────
 // 索引から数えた値（makers.json の makers）と、出典のある外部情報（direct）、
 // 型ごとの儲け方の説明（models）を合わせて1枚にする。
+
+// 型の地図。押すとその会社が開く
+function makerMap() {
+  const M = MAKERMETA; if (!M || !M.types) return '';
+  const COL = ['good', 'k1', 'k3', 'k2'];
+  return `<div class="mmap">${M.types.map((t, ti) => {
+    const mem = M.makers.filter(x => x.type === t).sort((a, b) => b.n - a.n);
+    if (!mem.length) return '';
+    return `<section class="mgroup c-${COL[ti]}">
+      <h3>${esc(t)}<span>${mem.length}社</span></h3>
+      <div class="mchips">${mem.map(x =>
+        `<button class="mchip" data-n="${esc(x.name)}">${esc(x.name)}`
+        + `<span>${x.n}製品${x.switch ? '・★' : ''}</span></button>`).join('')}</div>
+    </section>`;
+  }).join('')}</div>
+  <p class="hint">丸数字は索引にある製品数、★は要指導医薬品（スイッチOTC）を持つ会社です。
+  製品数が${M.min_products}件以上の${M.makers.length}社だけを載せています。</p>`;
+}
+
+// この会社だけの事実を、索引の数字から文にする（型の説明とは別にする）
+function makerFacts(info) {
+  const f = [];
+  if (info.oem >= 50)
+    f.push(`索引の${info.n}製品のうち${info.oemn}製品（${info.oem}%）が、他社のブランドで売られています。`
+      + `箱に出ている名前と、作っている会社が違うということです。`);
+  else if (info.oemn)
+    f.push(`索引の${info.n}製品のうち、他社のブランドで売られているのは${info.oemn}製品（${info.oem}%）です。`
+      + `自社のブランドが中心で、一部を請け負っています。`);
+  else
+    f.push(`索引の${info.n}製品はすべて、自社または同じ系列の名前で売られています。`
+      + `他社のブランドを請け負っている製品は、索引の中にはありません。`);
+  if (info.nclients)
+    f.push(`依頼主は${info.nclients}社。多い順に${info.clients.slice(0, 3)
+      .map(([k, v]) => `${k}（${v}製品）`).join('、')}です。`
+      + (info.nclients >= 20 ? '取引先が多く、特定の1社に売上を握られにくい形です。'
+         : info.clients.length && info.clients[0][1] / info.oemn >= 0.5
+         ? `${info.clients[0][0]}向けが半分以上を占めます。` : ''));
+  if (info.sameformula >= 10)
+    f.push(`成分の顔ぶれが同じ製品を、最大${info.sameformula}件まとめて持っています。`
+      + `同じ中身を、名前を変えて複数の棚に出している形です。`);
+  const clsKnown = (info.cls || []).reduce((a, [, v]) => a + v, 0);
+  if (info.top && clsKnown >= Math.max(5, info.n * 0.3))
+    f.push(`いちばん多いのは${info.top}です。`
+      + (info.width >= 5 ? `索引の${info.width}分類に製品があり、扱う幅は広いほうです。`
+         : info.width <= 1 ? 'この分類にほぼ集中しています。' : ''));
+  if (info.yen)
+    f.push(`中身の処方換算は${info.ycount}製品の平均で約${Math.round(info.yen)}円です。`);
+  return f;
+}
+
 function makerCard(info) {
   const M = MAKERMETA || {};
   const model = (M.models || {})[info.type] || {};
@@ -540,40 +590,50 @@ function makerCard(info) {
     `<div class="mnum"><dt>${esc(lab)}</dt><dd>${val}${sub ? `<span>${esc(sub)}</span>` : ''}</dd></div>`;
   const shelves = (info.cls || []).slice(0, 6)
     .map(([k, v]) => `<li><b>${esc(k)}</b><span>${v}</span></li>`).join('');
-  // 薬効分類は、索引を作るときに分類で絞って取った行にしか付いていない。
-  // 合計が製品数に届かないときは、それを書いておかないと「この会社は1製品しかない」と読まれる
   const clsSum = (info.cls || []).reduce((a, [, v]) => a + v, 0);
   const clsNote = clsSum < info.n
     ? `<p class="hint">分類が分かっているのは${clsSum}製品ぶんです。残り${info.n - clsSum}製品は、`
       + `索引を作ったときに薬効分類で絞らずに取ったため、どの棚のものか記録がありません。</p>` : '';
   const sw = (info.switch_items || []).map(i =>
     `<li>${esc(i.name)}${i.rx ? `　<span class="sub2">${esc(i.rx.replace(/\*$/, ''))}（処方薬）から</span>` : ''}</li>`).join('');
+  const clients = (info.clients || []).length
+    ? `<section><h3>誰のために作っているか（上位${Math.min(6, info.clients.length)}社）</h3>
+       <ul class="mshelf">${info.clients.map(([k, v]) =>
+         `<li><b>${esc(k)}</b><span>${v}製品</span></li>`).join('')}</ul>
+       ${info.nclients > info.clients.length
+         ? `<p class="hint">ほかに${info.nclients - info.clients.length}社あります。</p>` : ''}</section>` : '';
   return `<article class="mcard">
-    <header><h2>${esc(info.name)}</h2><span class="mtype">${esc(info.type)}</span></header>
+    <header><h2>${esc(info.name)}</h2><span class="mtype">${esc(info.type)}</span>
+      ${info.switch ? '<span class="mtype">要指導医薬品あり</span>' : ''}</header>
     ${direct ? `<p class="mlisted">${esc(direct.listed)}</p>` : ''}
     <dl class="mnums">
       ${num('索引にある製品', info.n + '<small>件</small>')}
-      ${num('自社の名前で売る', info.own + '<small>%</small>', info.own >= 90 ? '自社ブランド中心'
-            : info.own < 50 ? '他社の名前で売るほうが多い' : '自社と受託の両方')}
-      ${num('漢方製剤', info.kampo + '<small>%</small>')}
+      ${num('他社ブランド向け', info.oem + '<small>%</small>',
+            info.oem >= 50 ? '受託（OEM）が中心' : info.oemn ? '一部を請け負っている' : '請け負いは索引に無い')}
+      ${num('依頼主の数', (info.nclients || 0) + '<small>社</small>',
+            info.nclients >= 20 ? '幅広く受けている' : info.nclients ? '' : '―')}
       ${num('中身の処方換算', info.yen ? '約' + Math.round(info.yen) + '<small>円/日</small>' : '―',
             info.yen ? `${info.ycount}製品の平均` : `算出できた製品が${info.ycount}件のみ`)}
     </dl>
+    <section><h3>この会社について（索引から分かること）</h3>
+      <ul class="mfacts">${makerFacts(info).map(t => `<li>${esc(t)}</li>`).join('')}</ul></section>
+    ${clients}
     ${shelves ? `<section><h3>どの棚に製品があるか</h3><ul class="mshelf">${shelves}</ul>${clsNote}</section>`
-      : `<section><h3>どの棚に製品があるか</h3><p class="hint">この会社の製品は、索引を作ったときに薬効分類で絞らずに取ったため、どの棚のものか記録がありません。</p></section>`}
+      : `<section><h3>どの棚に製品があるか</h3><p class="hint">索引を作ったときに薬効分類で絞らずに取ったため、どの棚のものか記録がありません。</p></section>`}
     ${sw ? `<section><h3>持っている要指導医薬品（スイッチOTC）</h3><ul class="mlist">${sw}</ul>
       <p class="hint">処方薬の成分を市販に下ろせる立場にある、ということです。${secLink('makers')}</p></section>` : ''}
-    ${model.earn ? `<section><h3>この型は、どこで儲けているか</h3>
+    ${model.earn ? `<section class="mmodelbox"><h3>${esc(info.type)}という型に共通すること</h3>
+      <p class="hint">ここから下は、この会社だけの話ではなく、同じ型の会社に当てはまる一般的な説明です。</p>
       <dl class="mmodel">
         <dt>稼ぎ方</dt><dd>${esc(model.earn)}</dd>
         <dt>守りになっているもの</dt><dd>${esc(model.moat)}</dd>
         <dt>弱いところ</dt><dd>${esc(model.risk)}</dd>
         <dt>見るとしたら</dt><dd>${esc(model.watch)}</dd>
       </dl></section>` : ''}
-    ${direct ? `<section><h3>この会社について</h3><p>${esc(direct.note)}</p>
+    ${direct ? `<section><h3>外から分かること（資本・上場）</h3><p>${esc(direct.note)}</p>
       <p class="hint">${M.asof || ''}。出典：${direct.src.map(([t, u]) =>
         `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(t)}</a>`).join('／')}</p></section>`
-      : `<p class="hint">この会社の資本や上場についての情報は、この資料では持っていません。索引から数えた数字だけを出しています。</p>`}
+      : `<p class="hint">この会社の資本や上場についての情報は、この資料では持っていません。上の数字は索引から数えたものだけです。</p>`}
     <section><h3>索引にあるこの会社の製品</h3><div id="mprods"></div></section>
   </article>`;
 }
@@ -597,10 +657,19 @@ function makerInit() {
   if (!MAKERS.size) { btn.hidden = true; return; }
   btn.hidden = false;
   const all = [...MAKERS.values()];
+  // 型の地図から選べるようにする
+  const map = $('#makermap');
+  if (map) {
+    map.innerHTML = makerMap();
+    map.querySelectorAll('.mchip').forEach(b => b.onclick = () => {
+      const info = MAKERS.get(b.dataset.n);
+      if (!info) return;
+      inp.value = info.name; $('#makersug').innerHTML = ''; showMaker(info);
+    });
+  }
   inp.addEventListener('input', () => {
     const q = norm(inp.value.trim()), box = $('#makersug');
     if (q.length < 1) { box.innerHTML = ''; return; }
-    // 会社名で当たらなければ、製品名からその製品を作っている会社を引く
     let hits = all.filter(m => norm(m.name).includes(q));
     if (!hits.length && window.Products && Products.ready) {
       const seen = new Set();
@@ -613,7 +682,7 @@ function makerInit() {
     hits = hits.slice(0, 12);
     box.innerHTML = hits.length
       ? hits.map((m, i) => `<button class="row msug" data-i="${i}"><b>${esc(m.name)}</b>`
-          + `<span class="sub">${esc(m.type)}｜索引に${m.n}製品｜自社の名前で売るのが${m.own}%`
+          + `<span class="sub">${esc(m.type)}｜索引に${m.n}製品｜他社ブランド向け${m.oem}%`
           + `${m.switch ? '｜要指導医薬品あり' : ''}</span></button>`).join('')
       : `<p class="hint">この索引に、製品数${MAKERMETA ? MAKERMETA.min_products : 40}件以上の会社として載っていません。小さな会社や、索引が持っていない領域の会社は出てきません。</p>`;
     box.querySelectorAll('.msug').forEach(b => b.onclick = () => {
@@ -621,11 +690,11 @@ function makerInit() {
     });
   });
 }
-
 function makerNote(m) {
   const k = makerKey(m), info = MAKERS.get(k);
   if (!info) return '';
-  const bits = [`この索引では${info.n}製品`, `自社の名前で売るのが${info.own}%`];
+  const bits = [`この索引では${info.n}製品`,
+                info.oem >= 50 ? `うち${info.oem}%が他社ブランド向け（受託）` : `他社ブランド向けは${info.oem}%`];
   if (info.kampo >= 50) bits.push(`漢方製剤が${info.kampo}%`);
   if (info.yen) bits.push(`中身の処方換算の平均は約${Math.round(info.yen)}円`);
   if (info.switch) bits.push('要指導医薬品（スイッチOTC）を持つ');

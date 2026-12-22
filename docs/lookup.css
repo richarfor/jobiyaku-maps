@@ -183,3 +183,22 @@ button.linkish:hover{text-decoration-thickness:2px}
   text-decoration-color:var(--line-strong)}
 .pcard h3 button.linkish:hover{color:var(--accent);text-decoration-color:currentColor}
 #ingq{margin:10px 0 2px}
+
+/* 会社の型の地図 */
+.mmap{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:12px;margin:16px 0 8px}
+.mgroup{border:1px solid var(--line);border-radius:10px;padding:12px 13px}
+.mgroup h3{margin:0 0 9px;font-size:.92rem;border:0;padding:0;display:flex;gap:9px;align-items:baseline}
+.mgroup h3::before{content:"";width:9px;height:9px;border-radius:50%;background:var(--c);flex:none}
+.mgroup h3 span{font-size:.78rem;font-weight:400;color:var(--muted)}
+.mgroup.c-good{--c:var(--cds-chart-status-good)}
+.mgroup.c-k1{--c:var(--cds-chart-categorical-1)}
+.mgroup.c-k2{--c:var(--cds-chart-categorical-2)}
+.mgroup.c-k3{--c:var(--cds-chart-categorical-3)}
+.mchips{display:flex;flex-wrap:wrap;gap:6px}
+.mchip{font:inherit;font-size:.84rem;text-align:left;background:var(--card);color:var(--text);
+  border:1px solid var(--line);border-radius:7px;padding:5px 9px;cursor:pointer;line-height:1.3}
+.mchip:hover{border-color:var(--c);background:var(--soft)}
+.mchip span{display:block;font-size:.72rem;color:var(--muted);margin-top:1px}
+ul.mfacts{margin:0;padding-left:1.15em;font-size:.92rem}
+ul.mfacts li{margin:0 0 5px}
+.mmodelbox{border-top:1px solid var(--line);padding-top:14px}
