@@ -7,6 +7,7 @@
 import json, pathlib, re, collections
 from svgtext import esc, wrap, textw, lines as svglines
 import switch_otc
+import companies as COMP
 
 ROOT = pathlib.Path(__file__).resolve().parent
 P = json.loads((ROOT.parent / 'docs' / 'data' / 'products.json').read_text(encoding='utf-8'))
@@ -41,7 +42,11 @@ rows = []
 for mk, a in agg.items():
     if a['n'] < MIN: continue
     top = a['cls'].most_common(1)[0][0] if a['cls'] else ''
+    sw = [c for c in switch_otc.companies() if mk.startswith(c['name']) or c['name'].startswith(mk)]
     rows.append(dict(name=mk, n=a['n'],
+                     cls=[[k, v] for k, v in a['cls'].most_common()],
+                     switch_items=[dict(name=i['name'], rx=i['rx'], day=i['day'])
+                                   for c in sw for i in c['items']],
                      own=round(100 - a['other'] / a['n'] * 100),      # 自社の名前で売る割合
                      kampo=round(a['kampo'] / a['n'] * 100),          # 漢方製剤の割合
                      width=len(a['cls']),                             # 扱っている薬効分類の数
@@ -137,6 +142,8 @@ def draw(width, fname):
             [f'この資料の市販薬の索引（{len(P["products"]):,}製品）で、製品数が{MIN}以上の{len(rows)}社。'
              f'索引はかぜ薬まわりの成分で集めたものなので、各社の事業全体ではありません。',
              '「自社の名前で売る」は、PMDAの表示に販売会社・発売元が別に書かれていない製品の割合です。',
+             '「漢方製剤」の割合は、索引を作るときに薬効分類で絞って取った行から数えています。'
+             '分類の記録がない製品は0として扱うので、実際より低く出る会社があります。',
              f'「中身の処方換算」は、算出できた製品が{YMIN}件以上ある会社だけに書いています。'
              '金額の大小は効き目の順位ではありません。']
             for t in wrap(n, width - PAD * 2, 11)]
@@ -154,7 +161,7 @@ draw(340, 'svg_m/x13.svg')
 for r in rows: r['type'] = TYPES[archetype(r)][0]
 (ROOT.parent / 'docs' / 'data' / 'makers.json').write_text(
     json.dumps(dict(min_products=MIN, min_yen_samples=YMIN,
-                    types=[t[0] for t in TYPES], makers=rows),
+                    types=[t[0] for t in TYPES], makers=rows, **COMP.as_json()),
                ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
 print('会社の地図：{}社／型ごとの数 {}／スイッチOTCあり {}社'.format(
     len(rows), '/'.join(str(sum(1 for r in rows if archetype(r) == t)) for t in range(4)),

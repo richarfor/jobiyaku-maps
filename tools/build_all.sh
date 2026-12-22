@@ -7,4 +7,5 @@ python3 tools/make_ingredients.py
 python3 tools/make_products.py
 python3 tools/make_cheatsheet.py
 python3 tools/make_makers.py
+python3 tools/switch_otc.py
 cd tools && python3 build_site.py

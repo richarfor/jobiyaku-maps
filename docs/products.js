@@ -34,12 +34,23 @@
                    cls: (r[3] || []).map(i => S.cls[i]).filter(Boolean),
                    rtier: r[4] || '', yen: r[5], ycov: r[6] || [0, 0],
                    flags: r[7] || [], key: (r[2] || []).slice().sort((a, b) => a - b).join(',')};
-      if (pick ? pick(rec) : norm(r[0]).includes(n)) {
-        out.push(rec);
-        if (limit && out.length >= limit) break;
-      }
+      if (pick ? pick(rec) : norm(r[0]).includes(n)) out.push(rec);
     }
-    return out;
+    // 名前で探したときは、途中で打ち切らずに全部集めてから並べ替える。
+    // 以前は先頭から limit 件で止めていたので、「パブロン」と入れても
+    // ファイルの並び順で先に出てくる製品しか候補に出なかった。
+    if (!pick) {
+      const rank = r => {
+        const nm = norm(r.name);
+        if (nm === n) return 0;            // ぴったり同じ
+        if (nm.startsWith(n)) return 1;    // 先頭が一致
+        return 2;                          // 途中に含まれる
+      };
+      out.sort((a, b) => rank(a) - rank(b) || a.name.length - b.name.length
+                         || a.name.localeCompare(b.name, 'ja'));
+    }
+    out.total = out.length;
+    return limit ? Object.assign(out.slice(0, limit), {total: out.length}) : out;
   }
 
   // 入っている成分の顔ぶれが同じ製品。配合量までは分からない

@@ -147,3 +147,35 @@ details.overlap>summary b{color:var(--text)}
 p.difflegend{margin:14px 0 0}
 .pcard .refmark{font-size:.72rem;color:var(--muted);border:1px solid var(--line-strong);
   border-radius:5px;padding:1px 6px;white-space:nowrap}
+
+/* 会社を調べる */
+#makersug{margin:8px 0 0}
+#makersug .row{width:100%;text-align:left}
+.mcard{border:1px solid var(--line);border-radius:12px;padding:18px 20px;margin:16px 0 0;background:var(--card)}
+.mcard>header{display:flex;flex-wrap:wrap;align-items:baseline;gap:10px;margin:0 0 4px}
+.mcard>header h2{margin:0;font-size:1.12rem;border:0;padding:0}
+.mtype{font-size:.8rem;color:var(--muted);border:1px solid var(--line-strong);border-radius:6px;padding:2px 9px}
+.mlisted{margin:2px 0 0;font-size:.88rem;color:var(--muted)}
+.mnums{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:1px;margin:16px 0 0;
+  background:var(--line);border:1px solid var(--line);border-radius:9px;overflow:hidden}
+.mnum{background:var(--card);padding:11px 13px}
+.mnum dt{font-size:.78rem;color:var(--muted);margin:0 0 3px}
+.mnum dd{margin:0;font-size:1.26rem;font-weight:650;line-height:1.2}
+.mnum dd small{font-size:.76rem;font-weight:400;margin-left:1px}
+.mnum dd span{display:block;font-size:.74rem;font-weight:400;color:var(--muted);margin-top:3px;line-height:1.4}
+.mcard section{margin:18px 0 0}
+.mcard h3{margin:0 0 7px;font-size:.92rem;border:0;padding:0}
+ul.mshelf{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:7px}
+ul.mshelf li{border:1px solid var(--line);border-radius:7px;padding:4px 10px;font-size:.85rem}
+ul.mshelf li span{color:var(--muted);margin-left:7px}
+ul.mlist{margin:0;padding-left:1.1em;font-size:.9rem}
+ul.mlist .sub2{color:var(--muted);font-size:.84rem}
+dl.mmodel{margin:0;display:grid;grid-template-columns:auto 1fr;gap:7px 14px;font-size:.9rem}
+dl.mmodel dt{color:var(--muted);white-space:nowrap;font-size:.84rem;padding-top:1px}
+dl.mmodel dd{margin:0}
+#mprods .row{width:100%;text-align:left}
+@media (max-width:640px){dl.mmodel{grid-template-columns:1fr;gap:2px 0}
+  dl.mmodel dt{margin-top:8px}}
+button.linkish{font:inherit;font-size:inherit;color:var(--accent);background:none;border:0;
+  padding:0;cursor:pointer;text-decoration:underline;text-underline-offset:2px}
+button.linkish:hover{text-decoration-thickness:2px}

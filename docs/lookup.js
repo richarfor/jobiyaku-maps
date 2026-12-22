@@ -93,10 +93,12 @@ async function boot() {
   document.querySelectorAll('.tab').forEach(b => b.onclick = () => {
     document.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x === b));
     $('#tab-name').hidden = b.dataset.tab !== 'name'; $('#tab-box').hidden = b.dataset.tab !== 'box';
-    $('#tab-shelf').hidden = b.dataset.tab !== 'shelf'; $('#detail').hidden = true;
+    $('#tab-shelf').hidden = b.dataset.tab !== 'shelf';
+    $('#tab-maker').hidden = b.dataset.tab !== 'maker'; $('#detail').hidden = true;
   });
   symInit();
   initTrayAdd();
+  makerInit();
   renderTray();
   const q = new URLSearchParams(location.search).get('q'); if (q) { $('#q').value = q; search(); }
 }
@@ -117,10 +119,15 @@ function candidates(raw, opt) {
     const hit = names.find(a => norm(a).includes(q));
     if (hit) out.push({type: 'dict', ing, hit});
   }
-  if (W === 'otc' && window.Products && Products.ready)
-    for (const pr of Products.find(raw, opt.prodLimit || 30)) out.push({type: 'prod', prod: pr});
+  let total = out.length;
+  if (W === 'otc' && window.Products && Products.ready) {
+    const got = Products.find(raw, opt.prodLimit || 30);
+    for (const pr of got) out.push({type: 'prod', prod: pr});
+    total += (got.total || got.length);
+  }
   if (W === 'rx') {
     const seen = new Set(); let n = 0;
+    total = out.length;
     for (const r of YAKKA) {
       if (n >= (opt.rxLimit || 50)) break;
       if (!(norm(r[1]).includes(q) || norm(r[2]).includes(q))) continue;
@@ -128,7 +135,9 @@ function candidates(raw, opt) {
       seen.add(k); out.push({type: 'yakka', row: r}); n++;
     }
   }
-  return opt.limit ? out.slice(0, opt.limit) : out;
+  const res = opt.limit ? out.slice(0, opt.limit) : out;
+  res.total = Math.max(total, out.length);
+  return res;
 }
 function rowHtml(o) {
   if (o.type === 'dict')
@@ -309,15 +318,29 @@ function prodCards(list, opt) {
 }
 function shelfBlock(pr) {
   if (!window.Products || !Products.ready) return '';
-  const mine = prodGroups(pr);
-  if (!mine.length) return '';
-  const peers = Products.find('', 0, p2 => p2.name !== pr.name && prodGroups(p2).some(g => mine.includes(g)));
+  const mine = new Set(pr.ing || []);
+  if (!mine.size) return '';
+  const myCls = new Set(pr.cls || []);
+  // 候補は「成分が1つでも重なるもの」。並べる順は、中身がどれだけ近いかで決める。
+  // 以前は「棚が1つでも重なるか」だけで拾い、同点は五十音順だったので、
+  // ロキソプロフェンの製品にアセトアミノフェンの製品が並ぶことがあった。
+  const peers = Products.find('', 0, p2 => p2.name !== pr.name && (p2.ing || []).some(i => mine.has(i)));
   if (!peers.length) return '';
-  const score = p2 => prodGroups(p2).filter(g => mine.includes(g)).length;
-  peers.sort((a, b) => score(b) - score(a) || a.name.localeCompare(b.name, 'ja'));
-  const list = [pr, ...peers.slice(0, 14)];
-  return `<section class="panel"><h2>同じ棚の製品をくらべる</h2>
-    <p class="hint">この製品と、手当てする症状が重なる製品を並べました。成分は索引で分かっている範囲だけなので、空欄は「入っていない」ではなく「この索引では分からない」です。箱の成分欄で確かめてください。</p>
+  const sim = p2 => {
+    const b = new Set(p2.ing || []);
+    let sh = 0; for (const i of b) if (mine.has(i)) sh++;
+    return sh / (mine.size + b.size - sh);     // 共通の成分 ÷ どちらかに入っている成分
+  };
+  const sameCls = p2 => (p2.cls || []).some(c => myCls.has(c)) ? 1 : 0;
+  peers.sort((a, b) => sameCls(b) - sameCls(a) || sim(b) - sim(a)
+                       || a.name.localeCompare(b.name, 'ja'));
+  const top = peers.slice(0, 14);
+  const list = [pr, ...top];
+  const worst = sim(top[top.length - 1]);
+  return `<section class="panel"><h2>中身が近い製品をくらべる</h2>
+    <p class="hint">成分の重なりが大きい順に、${esc(myCls.size ? [...myCls].join('・') : 'この製品')}と同じ種類の製品を並べました。
+    いちばん近いもので成分の${Math.round(sim(top[0]) * 100)}％、${top.length}番目で${Math.round(worst * 100)}％が重なります。
+    成分は索引で分かっている範囲だけなので、空欄は「入っていない」ではなく「この索引では分からない」です。箱の成分欄で確かめてください。</p>
     ${prodCards(list, {ref: pr.name})}
     <p class="hint">症状がいくつも重なっているときは、埋まっている欄が多い製品のほうが1箱で足ります。症状が1つだけなら、その欄だけ埋まっている製品のほうが余計な成分を飲まずに済みます。${secLink('tier')}</p></section>`;
 }
@@ -398,6 +421,100 @@ function sameBlock(pr) {
 // 箱の表記「製造販売元／○○（株），販売会社／△△」から、作っている会社だけを取り出す
 const makerKey = m => (m || '').replace(/^製造販売元／/, '').split(/[,，]/)[0]
   .replace(/（株）|\(株\)|株式会社|有限会社|\s/g, '').trim();
+
+// ───────── 会社を調べる ─────────
+// 索引から数えた値（makers.json の makers）と、出典のある外部情報（direct）、
+// 型ごとの儲け方の説明（models）を合わせて1枚にする。
+function makerCard(info) {
+  const M = MAKERMETA || {};
+  const model = (M.models || {})[info.type] || {};
+  const direct = (M.direct || {})[info.name];
+  const num = (lab, val, sub) =>
+    `<div class="mnum"><dt>${esc(lab)}</dt><dd>${val}${sub ? `<span>${esc(sub)}</span>` : ''}</dd></div>`;
+  const shelves = (info.cls || []).slice(0, 6)
+    .map(([k, v]) => `<li><b>${esc(k)}</b><span>${v}</span></li>`).join('');
+  // 薬効分類は、索引を作るときに分類で絞って取った行にしか付いていない。
+  // 合計が製品数に届かないときは、それを書いておかないと「この会社は1製品しかない」と読まれる
+  const clsSum = (info.cls || []).reduce((a, [, v]) => a + v, 0);
+  const clsNote = clsSum < info.n
+    ? `<p class="hint">分類が分かっているのは${clsSum}製品ぶんです。残り${info.n - clsSum}製品は、`
+      + `索引を作ったときに薬効分類で絞らずに取ったため、どの棚のものか記録がありません。</p>` : '';
+  const sw = (info.switch_items || []).map(i =>
+    `<li>${esc(i.name)}${i.rx ? `　<span class="sub2">${esc(i.rx.replace(/\*$/, ''))}（処方薬）から</span>` : ''}</li>`).join('');
+  return `<article class="mcard">
+    <header><h2>${esc(info.name)}</h2><span class="mtype">${esc(info.type)}</span></header>
+    ${direct ? `<p class="mlisted">${esc(direct.listed)}</p>` : ''}
+    <dl class="mnums">
+      ${num('索引にある製品', info.n + '<small>件</small>')}
+      ${num('自社の名前で売る', info.own + '<small>%</small>', info.own >= 90 ? '自社ブランド中心'
+            : info.own < 50 ? '他社の名前で売るほうが多い' : '自社と受託の両方')}
+      ${num('漢方製剤', info.kampo + '<small>%</small>')}
+      ${num('中身の処方換算', info.yen ? '約' + Math.round(info.yen) + '<small>円/日</small>' : '―',
+            info.yen ? `${info.ycount}製品の平均` : `算出できた製品が${info.ycount}件のみ`)}
+    </dl>
+    ${shelves ? `<section><h3>どの棚に製品があるか</h3><ul class="mshelf">${shelves}</ul>${clsNote}</section>`
+      : `<section><h3>どの棚に製品があるか</h3><p class="hint">この会社の製品は、索引を作ったときに薬効分類で絞らずに取ったため、どの棚のものか記録がありません。</p></section>`}
+    ${sw ? `<section><h3>持っている要指導医薬品（スイッチOTC）</h3><ul class="mlist">${sw}</ul>
+      <p class="hint">処方薬の成分を市販に下ろせる立場にある、ということです。${secLink('makers')}</p></section>` : ''}
+    ${model.earn ? `<section><h3>この型は、どこで儲けているか</h3>
+      <dl class="mmodel">
+        <dt>稼ぎ方</dt><dd>${esc(model.earn)}</dd>
+        <dt>守りになっているもの</dt><dd>${esc(model.moat)}</dd>
+        <dt>弱いところ</dt><dd>${esc(model.risk)}</dd>
+        <dt>見るとしたら</dt><dd>${esc(model.watch)}</dd>
+      </dl></section>` : ''}
+    ${direct ? `<section><h3>この会社について</h3><p>${esc(direct.note)}</p>
+      <p class="hint">${M.asof || ''}。出典：${direct.src.map(([t, u]) =>
+        `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(t)}</a>`).join('／')}</p></section>`
+      : `<p class="hint">この会社の資本や上場についての情報は、この資料では持っていません。索引から数えた数字だけを出しています。</p>`}
+    <section><h3>索引にあるこの会社の製品</h3><div id="mprods"></div></section>
+  </article>`;
+}
+function showMaker(info) {
+  $('#makerout').innerHTML = makerCard(info);
+  const mine = Products.find('', 0, p2 => makerKey(p2.maker) === info.name)
+    .sort((a, b) => a.name.localeCompare(b.name, 'ja'));
+  $('#mprods').innerHTML = mine.length
+    ? mine.slice(0, 60).map((p2, i) => `<button class="row mp" data-i="${i}">${rowHtml({type: 'prod', prod: p2})}</button>`).join('')
+      + (mine.length > 60 ? `<p class="hint">ほかに${mine.length - 60}件あります。</p>` : '')
+    : '<p class="hint">索引にこの会社の製品が見つかりませんでした。</p>';
+  $('#mprods').querySelectorAll('.mp').forEach(b => b.onclick = () => {
+    document.querySelector('.tab[data-tab="name"]').click();
+    showDetail({type: 'prod', prod: mine[+b.dataset.i]});
+  });
+  $('#makerout').scrollIntoView?.({block: 'nearest', behavior: 'smooth'});
+}
+function makerInit() {
+  const btn = $('#tab-maker-btn'), inp = $('#makerq');
+  if (!btn || !inp) return;
+  if (!MAKERS.size) { btn.hidden = true; return; }
+  btn.hidden = false;
+  const all = [...MAKERS.values()];
+  inp.addEventListener('input', () => {
+    const q = norm(inp.value.trim()), box = $('#makersug');
+    if (q.length < 1) { box.innerHTML = ''; return; }
+    // 会社名で当たらなければ、製品名からその製品を作っている会社を引く
+    let hits = all.filter(m => norm(m.name).includes(q));
+    if (!hits.length && window.Products && Products.ready) {
+      const seen = new Set();
+      for (const pr of Products.find(inp.value.trim(), 40)) {
+        const k = makerKey(pr.maker);
+        if (seen.has(k) || !MAKERS.has(k)) continue;
+        seen.add(k); hits.push(MAKERS.get(k));
+      }
+    }
+    hits = hits.slice(0, 12);
+    box.innerHTML = hits.length
+      ? hits.map((m, i) => `<button class="row msug" data-i="${i}"><b>${esc(m.name)}</b>`
+          + `<span class="sub">${esc(m.type)}｜索引に${m.n}製品｜自社の名前で売るのが${m.own}%`
+          + `${m.switch ? '｜要指導医薬品あり' : ''}</span></button>`).join('')
+      : `<p class="hint">この索引に、製品数${MAKERMETA ? MAKERMETA.min_products : 40}件以上の会社として載っていません。小さな会社や、索引が持っていない領域の会社は出てきません。</p>`;
+    box.querySelectorAll('.msug').forEach(b => b.onclick = () => {
+      inp.value = hits[+b.dataset.i].name; box.innerHTML = ''; showMaker(hits[+b.dataset.i]);
+    });
+  });
+}
+
 function makerNote(m) {
   const k = makerKey(m), info = MAKERS.get(k);
   if (!info) return '';
@@ -406,7 +523,8 @@ function makerNote(m) {
   if (info.yen) bits.push(`中身の処方換算の平均は約${Math.round(info.yen)}円`);
   if (info.switch) bits.push('要指導医薬品（スイッチOTC）を持つ');
   return `<span class="sub"><b>${esc(info.type)}</b>の会社です。${esc(bits.join('、'))}。`
-       + `${secLink('makers')}</span>`;
+       + ` <button class="linkish gomaker" data-maker="${esc(k)}">この会社を詳しく見る</button>`
+       + `｜${secLink('makers')}</span>`;
 }
 
 function prodDetail(pr) {
@@ -472,6 +590,13 @@ function prodDetail(pr) {
     + pmdaBlock(pr.name, `「${pr.name}」の添付文書は、国の検索ページで開けます。成分・分量の欄に、入っている成分と量がすべて書かれています。`);
   $('#detail').hidden = false;
   bindPmdaCopy($('#detail'));
+  $('#detail').querySelectorAll('.gomaker').forEach(b => b.onclick = () => {
+    const info = MAKERS.get(b.dataset.maker);
+    if (!info) return;
+    document.querySelector('.tab[data-tab="maker"]').click();
+    $('#makerq').value = info.name; $('#makersug').innerHTML = '';
+    showMaker(info);
+  });
   moveTrayInto($('#trayslot'));   // 比較の枠を、いま読んでいる位置へ持ってくる
   renderTray();
   $('#detail').scrollIntoView?.({behavior: 'smooth', block: 'start'});
@@ -608,10 +733,13 @@ function moveTrayInto(el) {
 function renderTraySug() {
   const inp = $('#trayq'), box = $('#traysug');
   if (!box || !inp) return;
-  const hits = candidates(inp.value.trim(), {limit: 12, prodLimit: 12})
-    .filter(o => !TRAY.some(t => t.name === (o.type === 'prod' ? o.prod.name : o.type === 'dict' ? o.hit : o.row[1])));
+  const all = candidates(inp.value.trim(), {limit: 20, prodLimit: 20});
+  const hits = all.filter(o => !TRAY.some(t => t.name === (o.type === 'prod' ? o.prod.name : o.type === 'dict' ? o.hit : o.row[1])));
+  hits.total = all.total;
+  const more = (hits.total || hits.length) - hits.length;
   box.innerHTML = hits.length
     ? hits.map((o, i) => `<button class="row sug" data-i="${i}">${rowHtml(o)}</button>`).join('')
+      + (more > 0 ? `<p class="hint">ほかに${more}件あります。名前を長めに入れると絞り込めます。</p>` : '')
     : (inp.value.trim().length >= 2 ? `<p class="hint">当てはまるものがありませんでした。</p>` : '');
   box.querySelectorAll('.sug').forEach(b => b.onclick = () => {
     addTray(trayItemOf(hits[+b.dataset.i]));

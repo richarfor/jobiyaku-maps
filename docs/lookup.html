@@ -11,6 +11,7 @@
 <button class="tab on" data-tab="name" role="tab">名前で調べる</button>
 <button class="tab" data-tab="box" role="tab">箱の成分から調べる</button>
 <button class="tab" data-tab="shelf" role="tab" id="tab-shelf-btn" hidden>症状から製品を探す</button>
+<button class="tab" data-tab="maker" role="tab" id="tab-maker-btn" hidden>会社を調べる</button>
 </div>
 
 <section class="panel" id="tab-name">
@@ -28,6 +29,14 @@
 <p class="hint">製品名で見つからないときや、索引に入っていない成分を調べたいときに使います。箱の「成分・分量」の欄を見て、成分名をそのまま書き写すか貼り付けてください。量（mgなど）は書いても書かなくても構いません。</p>
 <textarea id="boxtext" rows="5" placeholder="例：アセトアミノフェン 900mg　ジヒドロコデインリン酸塩 24mg　dl-メチルエフェドリン塩酸塩 60mg　クロルフェニラミンマレイン酸塩 7.5mg"></textarea>
 <div id="boxresult"></div>
+</section>
+
+<section class="panel" id="tab-maker" hidden>
+<p class="lead">箱の「製造販売元」に書かれている会社が、どういう立場で市販薬を出しているのかを調べます。規模や儲け方の型は、この資料が持っている市販薬の索引から機械的に出しています。</p>
+<label for="makerq">会社名を入れる（製品名からでも探せます）</label>
+<input id="makerq" type="search" placeholder="例：大正製薬、万協、パブロン" autocomplete="off">
+<div id="makersug"></div>
+<div id="makerout"></div>
 </section>
 
 <section class="panel" id="tab-shelf" hidden>
