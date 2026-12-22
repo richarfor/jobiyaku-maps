@@ -5,6 +5,7 @@
 成分どうしの効き目を比べる数字ではなく、同じ棚の中での中身の厚みを見るための数字。
 """
 import vocab
+from svgtext import esc, wrap, textw, lines as svglines
 import json, pathlib, sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import yakka_unit
@@ -77,15 +78,17 @@ for short, title, mem in groups:
 
 # ── 中身の値段のヒートマップ（棚 × 成分）────────────────────────
 # 値段は薬価から計算したものなので、薬価が変われば図も変わる。手で描かずにデータから起こす。
-def esc(t): return (t.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;'))
 
 def heatmap(groups, width, per_row, fname, title):
     use = [(sh, [(n, y) for n, _i, y in sorted(m, key=lambda r: -(r[2] or -1)) if y is not None])
            for sh, _t, m in groups]
     use = [(sh, m) for sh, m in use if len(m) >= 2]
-    PAD, LBL, GAP, CH = 24, 104, 6, 44
+    PAD, LBL, GAP, CH = 24, 104, 6, 48
     rows_h, lines = [], []
-    y = 54
+    HH = 19 * len(wrap(title, width - PAD * 2, 15))
+    SH = 14 * len(wrap('色が濃いほど、その棚の中で中身の値段が高い成分です。効き目の順位ではありません。',
+                       width - PAD * 2, 11.5))
+    y = 16 + HH + SH
     for sh, mem in use:
         mx = max(v for _n, v in mem) or 1
         nrow = (len(mem) + per_row - 1) // per_row
@@ -108,16 +111,16 @@ def heatmap(groups, width, per_row, fname, title):
                 f'<rect x="{cx:.1f}" y="{cy}" width="{bw - 4:.1f}" height="{CH}" rx="5" '
                 f'fill="var(--cds-chart-categorical-1)" fill-opacity="{op:.2f}" '
                 f'stroke="var(--cds-chart-axis)" stroke-width="0.8"/>' + txt +
-                f'<text x="{cx + 7:.1f}" y="{cy + CH - 8}" font-size="11.5" font-weight="700" '
+                f'<text x="{cx + 7:.1f}" y="{cy + CH - 7}" font-size="11.5" font-weight="700" '
                 f'fill="var(--cds-text-primary)">{amt}</text>')
         y += h + 20
+    head, _h = svglines(title, PAD, 26, width - PAD * 2, 15, 19,
+                        fill='var(--cds-text-primary)', fw=600)
+    sub, _sh = svglines('色が濃いほど、その棚の中で中身の値段が高い成分です。効き目の順位ではありません。',
+                        PAD, 26 + HH, width - PAD * 2, 11.5, 14)
     svg = (f'<svg viewBox="0 0 {width} {y + 10}" role="img" aria-label="{esc(title)}" '
            f'xmlns="http://www.w3.org/2000/svg" font-family="inherit">'
-           f'<text x="{PAD}" y="26" font-size="15" font-weight="600" '
-           f'fill="var(--cds-text-primary)">{esc(title)}</text>'
-           f'<text x="{PAD}" y="44" font-size="11.5" fill="var(--cds-text-secondary)">'
-           f'色が濃いほど、その棚の中で中身の値段が高い成分です。効き目の順位ではありません。</text>'
-           + ''.join(lines) + '</svg>')
+           + head + sub + ''.join(lines) + '</svg>')
     (ROOT / fname).write_text(svg, encoding='utf-8')
 
 若 = sum(1 for sh, _t, mem in groups for _n, _i, y in mem if y is not None)
@@ -143,37 +146,43 @@ def howto(example, width, fname):
          'この成分を上限まで使ったとき、処方薬の値段でいくらになるか'),
     ]
     PAD, GAP, AR = 24, 10, 22
-    lines, y = [], 56
+    T1 = wrap(f'「中身の値段」は、こうやって出している（例：{name}）', width - PAD * 2, 15)
+    T2 = wrap('市販薬の成分を、同じ成分の処方薬の値段に置き換えると1日いくらか、という計算です。',
+              width - PAD * 2, 11.5)
+    lines, y = [], 14 + 19 * len(T1) + 14 * len(T2) + 10
+    IW = width - PAD * 2 - 26
     for h, big, note in steps:
-        bh = 62
+        a, ah = svglines(h, PAD + 13, y + 19, IW, 11.5, 14)
+        bb, bh2 = svglines(big, PAD + 13, y + 19 + ah + 4, IW, 13.5, 17,
+                           fill='var(--cds-text-primary)', fw=700)
+        c, ch2 = svglines(note, PAD + 13, y + 19 + ah + 4 + bh2 + 2, IW, 11, 13)
+        bh = 14 + ah + 4 + bh2 + 2 + ch2
         lines.append(
             f'<rect x="{PAD}" y="{y}" width="{width - PAD * 2}" height="{bh}" rx="9" fill="none" '
-            f'stroke="var(--cds-chart-axis)" stroke-width="1.25"/>'
-            f'<text x="{PAD + 13}" y="{y + 19}" font-size="11.5" fill="var(--cds-text-secondary)">{esc(h)}</text>'
-            f'<text x="{PAD + 13}" y="{y + 38}" font-size="13.5" font-weight="700" '
-            f'fill="var(--cds-text-primary)">{esc(big)}</text>'
-            f'<text x="{PAD + 13}" y="{y + 54}" font-size="11" fill="var(--cds-text-secondary)">{esc(note)}</text>')
+            f'stroke="var(--cds-chart-axis)" stroke-width="1.25"/>' + a + bb + c)
         y += bh
         lines.append(f'<path d="M{width / 2} {y + 3}V{y + AR - 4}" fill="none" stroke="var(--cds-chart-axis)" '
                      f'stroke-width="1.5" marker-end="url(#how-a)"/>')
         y += AR
+    res, rh = svglines(f'{name}の「中身の値段」＝ 1日分 約{yenv:.0f}円', PAD + 13, y + 27, IW, 13.5, 17,
+                       fill='var(--cds-text-primary)', fw=700)
+    box = 16 + rh
     lines.append(
-        f'<rect x="{PAD}" y="{y}" width="{width - PAD * 2}" height="46" rx="9" '
+        f'<rect x="{PAD}" y="{y}" width="{width - PAD * 2}" height="{box}" rx="9" '
         f'fill="var(--cds-chart-categorical-1)" fill-opacity="0.14" '
-        f'stroke="var(--cds-chart-categorical-1)" stroke-width="1.75"/>'
-        f'<text x="{PAD + 13}" y="{y + 29}" font-size="13.5" font-weight="700" '
-        f'fill="var(--cds-text-primary)">{esc(name)}の「中身の値段」＝ 1日分 約{yenv:.0f}円</text>')
-    y += 46 + 8
-    lines.append(f'<text x="{PAD}" y="{y + 14}" font-size="11" fill="var(--cds-text-secondary)">'
-                 f'店頭でいくらで売られているかとは別の数字です。金額の大小は効き目の順位でもありません。</text>')
+        f'stroke="var(--cds-chart-categorical-1)" stroke-width="1.75"/>' + res)
+    y += box + 8
+    fin, fh = svglines('店頭でいくらで売られているかとは別の数字です。金額の大小は効き目の順位でもありません。',
+                       PAD, y + 14, width - PAD * 2, 11, 13)
+    lines.append(fin); y += fh - 13
     svg = (f'<svg viewBox="0 0 {width} {y + 26}" role="img" aria-label="中身の値段の出し方" '
            f'xmlns="http://www.w3.org/2000/svg" font-family="inherit">'
            f'<defs><marker id="how-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" '
            f'orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--cds-chart-axis)"/></marker></defs>'
-           f'<text x="{PAD}" y="26" font-size="15" font-weight="600" fill="var(--cds-text-primary)">'
-           f'「中身の値段」は、こうやって出している（例：{esc(name)}）</text>'
-           f'<text x="{PAD}" y="44" font-size="11.5" fill="var(--cds-text-secondary)">'
-           f'市販薬の成分を、同じ成分の処方薬の値段に置き換えると1日いくらか、という計算です。</text>'
+           + svglines(f'「中身の値段」は、こうやって出している（例：{name}）', PAD, 26,
+                      width - PAD * 2, 15, 19, fill='var(--cds-text-primary)', fw=600)[0]
+           + svglines('市販薬の成分を、同じ成分の処方薬の値段に置き換えると1日いくらか、という計算です。',
+                      PAD, 26 + 19 * len(T1), width - PAD * 2, 11.5, 14)[0]
            + ''.join(lines) + '</svg>')
     (ROOT / fname).write_text(svg, encoding='utf-8')
 
