@@ -20,32 +20,17 @@ const CLASS3 = {
   '811':['pain','あへんアルカロイド系麻薬'],'821':['pain','合成麻薬'],
 };
 const CLASS2 = {'11':'brain','12':'other','13':'nose','21':'heart','22':'lung','23':'stomach','24':'hormone','25':'urinary','26':'skin','27':'other','31':'vitamin','32':'vitamin','33':'heart','39':'heart','42':'hormone','44':'nose','52':'kampo','61':'infection','62':'infection','63':'hormone','81':'pain','82':'pain'};
-const AREA_ORDER = ['brain','pain','nose','lung','stomach','gut','skin','muscle','heart','infection','hormone','kampo','urinary','vitamin','other'];
-const TIER_RANK = {S:4,A:3,B:2,C:1};
+// 領域の並びは辞書（ingredients.json の areas）の順そのもの。ここでは持たない。
+let AREA_ORDER = [];
+
 // ---- 解説ページの節（index.html の見出しID） ----
-const SEC = {
-  line: ['h-市販薬-処方薬-保険-3割負担-の境目', '市販薬・処方薬・保険の境目'],
-  tier: ['h-市販薬を見る3つの軸', '市販薬を見る3つの軸'],
-  price: ['h-高いほど効く-は本当か', '「高いほど効く」は本当か'],
-  pain: ['h-熱-痛み-頭痛-生理痛-歯痛-発熱', '熱・痛み'],
-  cold: ['h-かぜ', 'かぜ'],
-  lung: ['h-咳-痰', '咳・痰'],
-  nose: ['h-鼻-目のアレルギー-花粉症など', '鼻・目のアレルギー'],
-  stomach: ['h-胃-胸やけ-胃痛-胃もたれ', '胃'],
-  gut: ['h-腸-下痢-便秘', '腸'],
-  skin: ['h-皮膚-湿疹-かぶれ-虫さされ-水虫', '皮膚'],
-  muscle: ['h-筋肉-関節の痛み-湿布-塗り薬', '筋肉・関節の痛み'],
-  rx: ['h-処方薬の世界', '処方薬の世界'],
-  box: ['h-薬はどう届くか-箱の読み方', '箱の読み方'],
-  caution: ['h-注意事項のまとめ', '注意事項のまとめ'],
-  cheat: ['h-薬の全体マップ-チートシート', 'チートシート'],
-};
-// 解説は4ページに分かれている。どの節がどのページにあるかはビルド時に書き出した表を見る
-let SECPAGE = {};
-const secLink = k => SEC[k]
-  ? `<a href="${SECPAGE[SEC[k][0]] || 'index.html'}#${encodeURI(SEC[k][0])}">解説「${esc(SEC[k][1])}」</a>`
-  : '';
-const secForArea = (area, group) => group === 'combo-cold' ? 'cold' : (SEC[area] && !['line','tier','price','rx','box','caution'].includes(area) ? area : 'rx');
+// 節へのリンクは、ビルド時に doc.md の見出しと突き合わせて data/sections.json に書き出している。
+// ここで見出し名を持たないので、本文の見出しを書き換えてもリンクは切れない（切れるならビルドが止まる）。
+let SEC = {}, SECPAGE = {};
+const secLink = k => SEC[k] ? `<a href="${SEC[k].page}#${encodeURI(SEC[k].id)}">解説「${esc(SEC[k].label)}」</a>` : '';
+// 領域名がそのまま節の呼び名になっているものだけリンクする（pain/cold/lung/… は本文の章と対応）
+const AREA_SEC = ['pain', 'cold', 'lung', 'nose', 'stomach', 'gut', 'skin', 'muscle'];
+const secForArea = (area, group) => group === 'combo-cold' ? 'cold' : (AREA_SEC.includes(area) ? area : 'rx');
 
 let D = null, YAKKA = [], YMETA = null, byAlias = new Map(), yByIng = new Map(), ALIASES = [];
 const $ = s => document.querySelector(s);
@@ -69,12 +54,15 @@ function findIng(name) {
   for (const ing of D.ingredients) { const k = norm(stripName(ing.name)); if (k.length >= 3 && n.startsWith(k) && k.length > bl) { best = ing; bl = k.length; } }
   return best;
 }
-const TIERNAME = {Y:'要指導',S:'確認S',A:'確認A',B:'確認B',C:'確認C',rx:'処方のみ','?':'確認レベル不明'};
+// 確認レベルの名前・並び順は tools/vocab.py が唯一の出所。辞書の tiers として届く。
+let TIERNAME = {}, TORDER = {}, TIERDESC = {};
 const tierBadge = (t, cond) => `<span class="tier t-${t}"${cond ? ` title="${esc(cond)}の製品のみ"` : ''}>${esc(TIERNAME[t] || t)}${cond ? '※' : ''}</span>`;
 const flagList = fs => fs.length ? fs.map(f => `<li><span class="flag">【${esc(f)}】</span>${esc(D.flags[f] || '')}</li>`).join('') : '';
 
 async function boot() {
   D = await (await fetch('data/ingredients.json')).json();
+  AREA_ORDER = Object.keys(D.areas);
+  for (const t of D.tiers) { TIERNAME[t.code] = t.label; TORDER[t.code] = t.rank; TIERDESC[t.code] = t.desc; }
   for (const ing of D.ingredients) for (const a of [ing.name, ...ing.otc, ...ing.rx, ...(ing.alias || [])]) if (a) byAlias.set(norm(a), ing);
   // 「（外用）」などを外した名前は、先に出てくる成分（飲み薬）を優先する
   for (const ing of D.ingredients) { const k = norm(stripName(ing.name)); if (!byAlias.has(k)) byAlias.set(k, ing); }
@@ -83,7 +71,8 @@ async function boot() {
   ALIASES = [...am].sort((a, b) => b[0].length - a[0].length);
   if (await Yakka.load()) { YAKKA = Yakka.rows; YMETA = Yakka.meta; }
   if (window.Products) await Products.load();
-  try { SECPAGE = await (await fetch('data/sections.json')).json(); } catch { SECPAGE = {}; }
+  try { const sx = await (await fetch('data/sections.json')).json(); SEC = sx.named; SECPAGE = sx.where; }
+  catch { SEC = {}; SECPAGE = {}; }
   for (const r of YAKKA) { const k = norm(r[2]); if (!yByIng.has(k)) yByIng.set(k, []); yByIng.get(k).push(r); }
   const nProd = window.Products && Products.ready ? Products.count : 0;
   $('#dbinfo').textContent =
@@ -111,33 +100,58 @@ async function boot() {
 let OUT = [];
 // 市販薬を探しているときに処方薬の品名が混ざると邪魔になるので、世界を分ける
 function world() { const r = document.querySelector('input[name=world]:checked'); return r ? r.value : 'otc'; }
-function search() {
-  const raw = $('#q').value.trim();
-  const q = norm(raw); OUT = [];
-  const W = world();
-  if (q.length < 2) { $('#results').innerHTML = ''; const p0 = $('#pmda'); if (p0) { p0.innerHTML = ''; p0.hidden = true; } return; }
-  // 市販薬のときは、市販では売られていない成分を外す
+// 候補探しと、候補1件の見た目。「名前で調べる」と「並べて確かめる」で同じものを使う。
+// 以前は比較リストだけが製品名しか探せず、成分名を入れても何も出なかった。
+function candidates(raw, opt) {
+  opt = opt || {};
+  const q = norm(raw), W = opt.world || world(), out = [];
+  if (q.length < 2) return out;
   for (const ing of D.ingredients) {
     if (W === 'otc' && ing.tier === 'rx') continue;
     const names = W === 'otc' ? [ing.name, ...ing.otc] : [ing.name, ...ing.rx, ...ing.otc];
     const hit = names.find(a => norm(a).includes(q));
-    if (hit) OUT.push({type: 'dict', ing, hit});
+    if (hit) out.push({type: 'dict', ing, hit});
   }
   if (W === 'otc' && window.Products && Products.ready)
-    for (const pr of Products.find(raw, 30)) OUT.push({type: 'prod', prod: pr});
-  const seenName = new Set(); let n = 0;
-  if (W === 'rx') for (const r of YAKKA) {
-    if (n >= 50) break;
-    if (norm(r[1]).includes(q) || norm(r[2]).includes(q)) { const k = r[1] + '|' + r[3]; if (seenName.has(k)) continue; seenName.add(k); OUT.push({type: 'yakka', row: r}); n++; }
+    for (const pr of Products.find(raw, opt.prodLimit || 30)) out.push({type: 'prod', prod: pr});
+  if (W === 'rx') {
+    const seen = new Set(); let n = 0;
+    for (const r of YAKKA) {
+      if (n >= (opt.rxLimit || 50)) break;
+      if (!(norm(r[1]).includes(q) || norm(r[2]).includes(q))) continue;
+      const k = r[1] + '|' + r[3]; if (seen.has(k)) continue;
+      seen.add(k); out.push({type: 'yakka', row: r}); n++;
+    }
   }
+  return opt.limit ? out.slice(0, opt.limit) : out;
+}
+function rowHtml(o) {
+  if (o.type === 'dict')
+    return `${tierBadge(o.ing.tier, o.ing.tiercond)}<b>${esc(o.hit)}</b>`
+      + `<span class="sub">成分：${esc(o.ing.name)}｜${esc(D.areas[o.ing.area])}｜${esc(o.ing.purpose)}</span>`;
+  if (o.type === 'prod')
+    return `${tierBadge(prodTier(o.prod))}<b>${esc(o.prod.name)}</b>`
+      + `<span class="sub">市販薬の製品｜${esc(o.prod.maker)}`
+      + `${o.prod.ing.length ? '｜成分：' + esc(o.prod.ing.join('、')) : ''}</span>`;
+  return `${tierBadge('rx')}<b>${esc(o.row[1])}</b>`
+    + `<span class="sub">${esc(o.row[3])}｜成分：${esc(o.row[2])}｜${esc(classOf(o.row[0]).label)}</span>`;
+}
+// 候補1件を、比較リストに入れられる形に直す
+const trayItemOf = o => o.type === 'prod'
+  ? {name: o.prod.name, ings: prodIngs(o.prod).map(i => i.name), kind: 'otc', prod: o.prod}
+  : o.type === 'dict'
+  ? {name: o.hit, ings: [o.ing.name], kind: o.ing.tier === 'rx' ? 'rx' : 'otc'}
+  : {name: o.row[1], ings: [o.row[2]], kind: 'rx'};
+
+function search() {
+  const raw = $('#q').value.trim();
+  const q = norm(raw); const W = world();
+  if (q.length < 2) { $('#results').innerHTML = ''; const p0 = $('#pmda'); if (p0) { p0.innerHTML = ''; p0.hidden = true; } OUT = []; return; }
+  OUT = candidates(raw);
+  const capped = OUT.filter(o => o.type === 'yakka').length >= 50;
   $('#results').innerHTML = OUT.length
-    ? OUT.map((o, i) => `<button class="row" data-i="${i}">${
-        o.type === 'dict'
-        ? `${tierBadge(o.ing.tier, o.ing.tiercond)}<b>${esc(o.hit)}</b><span class="sub">成分：${esc(o.ing.name)}｜${esc(D.areas[o.ing.area])}｜${esc(o.ing.purpose)}</span>`
-        : o.type === 'prod'
-        ? `${tierBadge(prodTier(o.prod))}<b>${esc(o.prod.name)}</b><span class="sub">市販薬の製品｜${esc(o.prod.maker)}${o.prod.ing.length ? '｜成分：' + esc(o.prod.ing.join('、')) : ''}</span>`
-        : `${tierBadge('rx')}<b>${esc(o.row[1])}</b><span class="sub">${esc(o.row[3])}｜成分：${esc(o.row[2])}｜${esc(classOf(o.row[0]).label)}</span>`}</button>`).join('')
-      + (n >= 50 ? '<p class="hint">候補が多いので50件まで表示しています。名前を長めに入れると絞り込めます。</p>' : '')
+    ? OUT.map((o, i) => `<button class="row" data-i="${i}">${rowHtml(o)}</button>`).join('')
+      + (capped ? '<p class="hint">候補が多いので50件まで表示しています。名前を長めに入れると絞り込めます。</p>' : '')
     : (W === 'otc'
         ? '<p class="hint">市販薬の中では見つかりませんでした。病院でもらった薬を調べるなら、上の「処方薬」に切り替えてください。製品名の索引に無い市販薬は、下の案内からPMDAで探せます。</p>'
         : '<p class="hint">処方薬の中では見つかりませんでした。ドラッグストアで買った薬なら、上の「市販薬」に切り替えてください。</p>');
@@ -334,7 +348,6 @@ function symRun() {
 
 // ---- 市販薬の製品名（PMDAの検索結果CSVから作った索引） ----
 // 成分は「その成分で検索したCSVを取り込んだ範囲」でしか分からない。箱の成分欄が正解。
-const TORDER = {Y: 5, S: 4, A: 3, B: 2, C: 1};
 function prodIngs(pr) {
   const out = [];
   for (const n of pr.ing || []) {
@@ -373,6 +386,10 @@ function sameBlock(pr) {
 
 function prodDetail(pr) {
   const ings = prodIngs(pr), tier = prodTier(pr);
+  // 開いた製品を比較の起点にする。これで「もとの薬」が常に手元にある
+  TRAY = TRAY.filter(x => x.origin !== true);
+  TRAY.unshift({name: pr.name, ings: ings.map(i => i.name), kind: 'otc', prod: pr,
+                origin: true, id: Date.now() + Math.random()});
   const trayItem = {name: pr.name, ings: ings.map(i => i.name), kind: 'otc'};
   let t = '';
   const yenOK = pr.yen != null && pr.ycov[0] >= 2 && pr.ycov[0] / pr.ycov[1] >= 0.5;
@@ -418,7 +435,7 @@ function prodDetail(pr) {
   $('#detail').innerHTML = `<h2>${tierBadge(tier)}${esc(pr.name)}</h2>`
     + `<p class="what">${ings.length ? esc(ings.map(i => i.purpose).join(' ／ ')) : '市販薬の製品です。'}</p>`
     + `<table class="kv">${t}</table>`
-    + `<p><button id="totray" class="ghost">並べて確かめるに入れる</button></p>`
+    + `<div id="trayslot"></div>`
     + (ings.length ? ings.map((i, k) => {
         const c = compareBlock(i);
         if (!c) return '';
@@ -430,7 +447,8 @@ function prodDetail(pr) {
     + pmdaBlock(pr.name, `「${pr.name}」の添付文書は、国の検索ページで開けます。成分・分量の欄に、入っている成分と量がすべて書かれています。`);
   $('#detail').hidden = false;
   bindPmdaCopy($('#detail'));
-  $('#totray').onclick = () => addTray({...trayItem, prod: pr});
+  moveTrayInto($('#trayslot'));   // 比較の枠を、いま読んでいる位置へ持ってくる
+  renderTray();
   $('#detail').scrollIntoView?.({behavior: 'smooth', block: 'start'});
 }
 
@@ -467,8 +485,8 @@ function showDetail(o) {
   if (ing) {
     t += `<tr><th>有効成分</th><td>${esc(ing.name)}${g ? `<span class="sub">分類：${esc(g)}</span>` : ''}</td></tr>`;
     const tierTxt = tier === 'rx'
-      ? (ing.tier === 'rx' ? '処方のみ。同じ成分の市販薬はありません（この資料の辞書の範囲で）。' : `処方薬。同じ成分の市販薬もあります（${esc(D.tiers[ing.tier])}）。`)
-      : esc(D.tiers[ing.tier])
+      ? (ing.tier === 'rx' ? '処方のみ。同じ成分の市販薬はありません（この資料の辞書の範囲で）。' : `処方薬。同じ成分の市販薬もあります（${esc(TIERDESC[ing.tier] || ing.tier)}）。`)
+      : esc(TIERDESC[ing.tier] || ing.tier)
         + (ing.tiercond ? `。ただしこの区分は<b>${esc(ing.tiercond)}</b>という条件つきで、条件から外れる製品は第2類か第3類になります。` : '');
     t += `<tr><th>確認レベル</th><td>${tierTxt}`
        + `<span class="sub">確認レベルは効き目の強さではなく、買うときに確かめることの多さです。${secLink('tier')}`
@@ -489,7 +507,8 @@ function showDetail(o) {
     + (ing ? pmdaBlock(ing.name, `「${ing.name}」が入っている市販薬の製品名は、国の検索ページで探せます。`) : '');
   $('#detail').hidden = false;
   bindPmdaCopy($('#detail'));
-  $('#totray').onclick = () => addTray({...trayItem, prod: pr});
+  moveTrayInto(null);
+  $('#totray').onclick = () => addTray(trayItem);
   $('#detail').scrollIntoView?.({behavior: 'smooth', block: 'start'});
 }
 
@@ -510,7 +529,7 @@ function boxScan() {
   const text = $('#boxtext').value; BOXHITS = scanText(text);
   if (!text.trim()) { $('#boxresult').innerHTML = ''; return; }
   if (!BOXHITS.length) { $('#boxresult').innerHTML = '<p class="hint">辞書にある成分が見つかりませんでした。成分名の書き間違いがないか、または「名前で調べる」で成分名を探してください。</p>'; return; }
-  const ranked = BOXHITS.filter(d => TIER_RANK[d.tier]).sort((a, b) => TIER_RANK[b.tier] - TIER_RANK[a.tier]);
+  const ranked = BOXHITS.filter(d => TORDER[d.tier]).sort((a, b) => TORDER[b.tier] - TORDER[a.tier]);
   const tier = ranked.length ? ranked[0].tier : (BOXHITS.some(d => d.tier === 'box') ? 'box' : 'rx');
   const areas = [...new Set(BOXHITS.map(d => d.area))], flags = [...new Set(BOXHITS.flatMap(d => d.flags))];
   const secs = [...new Set(BOXHITS.map(d => secForArea(d.area, d.group)))];
@@ -543,29 +562,35 @@ function boxScan() {
 
 // ---- 並べて確かめる（保存しない） ----
 let TRAY = [];
-function addTray(it) {
+function addTray(it, opt) {
   if (TRAY.some(x => x.name === it.name)) return;   // 同じ製品は二度入れない
   TRAY.push({...it, id: Date.now() + Math.random()});
   renderTray();
-  $('#traypanel').scrollIntoView?.({behavior: 'smooth'});
+  if (!(opt && opt.quiet)) $('#traypanel').scrollIntoView?.({block: 'nearest', behavior: 'smooth'});
+}
+// 比較の枠は1つしかない。詳細を開いているあいだは詳細の中へ、閉じたら元の位置へ戻す。
+// DOM ごと動かすので、中身や処理が二重にならない。
+let TRAYHOME = null;
+function moveTrayInto(el) {
+  const panel = $('#traypanel');
+  if (!panel) return;
+  if (!TRAYHOME) TRAYHOME = {parent: panel.parentNode, next: panel.nextSibling};
+  if (el) el.prepend(panel);
+  else if (TRAYHOME.parent) TRAYHOME.parent.insertBefore(panel, TRAYHOME.next);
 }
 // 製品名を入れて、その場で比較リストに足す。
 // 候補はボタンで出す。datalist は日本語入力中に出ないことがあり、押せる確信が持てない。
 function renderTraySug() {
   const inp = $('#trayq'), box = $('#traysug');
-  if (!box) return;
-  const q = inp.value.trim();
-  if (!window.Products || !Products.ready || q.length < 2) { box.innerHTML = ''; return; }
-  const hits = Products.find(q, 12).filter(h => !TRAY.some(t => t.name === h.name));
+  if (!box || !inp) return;
+  const hits = candidates(inp.value.trim(), {limit: 12, prodLimit: 12})
+    .filter(o => !TRAY.some(t => t.name === (o.type === 'prod' ? o.prod.name : o.type === 'dict' ? o.hit : o.row[1])));
   box.innerHTML = hits.length
-    ? hits.map((h, i) => `<button class="row sug" data-i="${i}">${tierBadge(prodTier(h))}`
-        + `<b>${esc(h.name)}</b><span class="sub">${esc((h.maker || '').replace(/^製造販売元／/, ''))}`
-        + `${h.ing.length ? '｜' + esc(h.ing.join('、')) : ''}</span></button>`).join('')
-    : `<p class="hint">「${esc(q)}」に当たる製品がありませんでした。</p>`;
-  box.querySelectorAll('.sug').forEach(b2 => b2.onclick = () => {
-    const h = hits[+b2.dataset.i];
-    addTray({name: h.name, ings: prodIngs(h).map(x => x.name), kind: 'otc', prod: h});
-    inp.value = ''; box.innerHTML = ''; $('#trayhint').textContent = '';
+    ? hits.map((o, i) => `<button class="row sug" data-i="${i}">${rowHtml(o)}</button>`).join('')
+    : (inp.value.trim().length >= 2 ? `<p class="hint">当てはまるものがありませんでした。</p>` : '');
+  box.querySelectorAll('.sug').forEach(b => b.onclick = () => {
+    addTray(trayItemOf(hits[+b.dataset.i]));
+    inp.value = ''; box.innerHTML = '';
   });
 }
 function initTrayAdd() {
@@ -582,7 +607,13 @@ function initTrayAdd() {
 }
 function renderTray() {
   // 製品名で足せるなら、空でもパネルを出しておく（入口が見えないと使われない）
-  $('#traypanel').hidden = !TRAY.length && !(window.Products && Products.ready);
+  const panel = $('#traypanel');
+  panel.hidden = !TRAY.length && !(window.Products && Products.ready);
+  const inDetail = !!panel.closest('#detail');
+  const h = panel.querySelector('h2');
+  if (h) h.textContent = inDetail ? 'この製品と、ほかの薬をくらべる' : '並べて確かめる';
+  const lab = panel.querySelector('label[for="trayq"]');
+  if (lab) lab.textContent = inDetail ? 'くらべたい薬の名前（製品名でも成分名でも）' : '薬の名前を入れて足す（製品名でも成分名でも）';
   const infos = TRAY.map(it => { const known = it.ings.map(findIng).filter(Boolean); const groups = new Set(known.map(d => d.group)); if (groups.has('combo-cold')) ['apap', 'antihist', 'nsaid'].forEach(x => groups.add(x)); return {known, groups}; });
   const alerts = [], ingCount = {}, seen = new Set();
   TRAY.forEach((it, i) => it.ings.forEach(n => { const k = findIng(n)?.name || n; (ingCount[k] ||= new Set()).add(it.name); }));

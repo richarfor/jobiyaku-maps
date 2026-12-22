@@ -219,3 +219,34 @@ nav.pageturn{display:flex;justify-content:space-between;gap:16px;margin:56px 0 0
 nav.pageturn a{font-size:15px;color:var(--muted);text-decoration:none}
 nav.pageturn a:hover{color:var(--accent)}
 nav.pageturn .next{margin-left:auto;text-align:right}
+
+/* ヘッダーのチートシートボタンと、そのモーダル */
+.cheatbtn{font:inherit;font-size:.92rem;color:var(--text);background:var(--card);
+  border:1px solid var(--line-strong);border-radius:7px;padding:5px 11px;cursor:pointer;margin-left:6px}
+.cheatbtn:hover{background:var(--soft)}
+dialog#cheatdlg{width:min(980px,94vw);max-height:88vh;padding:0;border:1px solid var(--line-strong);
+  border-radius:12px;background:var(--card);color:var(--text)}
+dialog#cheatdlg::backdrop{background:rgba(16,18,22,.46)}
+#cheatdlg .cs-head{display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:16px 20px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--card);z-index:1}
+#cheatdlg .cs-head h2{margin:0;font-size:1.06rem}
+#cheatdlg .cs-body{padding:16px 20px 24px;overflow:auto;max-height:calc(88vh - 60px)}
+#cheatdlg .cs-heat{margin:14px 0 20px;border:1px solid var(--line);border-radius:10px;padding:10px;background:var(--bg)}
+#cheatdlg .cs-heat svg{width:100%;height:auto;display:block}
+.cs-shelf{margin:0 0 18px}
+.cs-shelf h3{margin:0 0 8px;font-size:1rem;display:flex;flex-wrap:wrap;align-items:baseline;gap:9px}
+.cs-shelf h3 span{font-size:.84rem;font-weight:400;color:var(--muted)}
+.cs-shelf ul{list-style:none;margin:0;padding:0;border:1px solid var(--line);border-radius:9px;overflow:hidden}
+.cs-shelf li{display:grid;grid-template-columns:minmax(0,1.5fr) auto minmax(0,1.1fr) minmax(0,1fr);
+  gap:10px;align-items:center;padding:9px 12px;border-top:1px solid var(--line);font-size:.9rem}
+.cs-shelf li:first-child{border-top:0}
+.cs-n{font-weight:600;overflow-wrap:anywhere}
+.cs-m,.cs-y{color:var(--muted);font-size:.85rem}
+.cs-y i{display:block;font-style:normal;color:var(--faint);font-size:.8rem}
+@media (max-width:640px){
+  .cs-shelf li{grid-template-columns:minmax(0,1fr) auto;row-gap:4px}
+  .cs-m,.cs-y{grid-column:1/-1}
+  .cs-y i{display:inline;margin-left:8px}
+}
+#cheatdlg .cs-head h2{border:0;padding:0;margin:0}
+#cheatdlg .cs-body>.hint:first-child{margin-top:0}

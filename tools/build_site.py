@@ -1,10 +1,13 @@
 """ドキュメント（doc.md）と図（svg/）から、読者の目的ごとに分けた4ページを作る。"""
-import re, html, pathlib, markdown
+import re, html, json, pathlib, markdown
+import vocab
 ROOT = pathlib.Path(__file__).resolve().parent
 SITE = ROOT.parent / 'docs'
 md = (ROOT / 'doc.md').read_text(encoding='utf-8')
 md = re.sub(r'^Dec 20, 2026 · @\S+\s*$', '最終更新：2026年12月22日', md, flags=re.M)
 pat = re.compile(r'^\*Diagram\[(\w+)\]: (.*) \((.*)\)\*\s*$', re.M)
+# 見出しの文字列から id を作る規則。markdown の toc 拡張に渡すものと同じものを使う。
+def slug(v): return 'h-' + re.sub(r'\W+', '-', re.sub(r'^\d+\.\s*', '', v)).strip('-')
 used = []
 def strip_html(svg, cap):
     """体の場所を示す帯状の図は、人体の絵だけSVGに残し、文字はHTMLにする（狭い画面で折り返せるように）。"""
@@ -44,8 +47,8 @@ have = {p.stem for p in (ROOT / 'svg').glob('*.svg')}
 assert len(used) == len(set(used)), '図の名前が重複しています'
 unused = sorted(have - set(used))
 assert not unused, f'doc.md から参照されていない図: {unused}'
-body = markdown.markdown(md, extensions=['tables', 'toc', 'sane_lists'], extension_configs={'toc': {'toc_depth': '2-3', 'slugify': lambda v, s: 'h-' + re.sub(r'\W+', '-', re.sub(r'^\d+\.\s*', '', v)).strip('-')}})
-conv = markdown.Markdown(extensions=['toc'], extension_configs={'toc': {'toc_depth': '2-3', 'slugify': lambda v, s: 'h-' + re.sub(r'\W+', '-', re.sub(r'^\d+\.\s*', '', v)).strip('-')}})
+body = markdown.markdown(md, extensions=['tables', 'toc', 'sane_lists'], extension_configs={'toc': {'toc_depth': '2-3', 'slugify': lambda v, _s: slug(v)}})
+conv = markdown.Markdown(extensions=['toc'], extension_configs={'toc': {'toc_depth': '2-3', 'slugify': lambda v, _s: slug(v)}})
 conv.convert(md); toc = conv.toc
 body = re.sub(r'<table>', '<div class="tw"><table>', body).replace('</table>', '</table></div>')
 # 表のセルに列名を持たせる（狭い画面で、行ごとのカードとして表示するため）
@@ -155,7 +158,17 @@ for f, label, _ in PAGES:
         where[sid] = f
 for sid in re.findall(r'<h2 id="(h-[^"]+)">', intro):
     where[sid] = 'index.html'
+# 節の呼び名（vocab.SECTIONS）を、実際の見出しの id に解決してから書き出す。
+# 見出しを書き直すとここで止まるので、リンクが黙って切れることがない。
+named = {}
+for key, (heading, label) in vocab.SECTIONS.items():
+    hid = slug(heading)
+    if hid not in where:
+        raise SystemExit(f'vocab.SECTIONS の "{key}" が指す見出し「{heading}」が doc.md にありません。'
+                         f'\n見出しを変えたなら vocab.py も直してください。')
+    named[key] = {'id': hid, 'label': label, 'page': where[hid]}
 (SITE / 'data' / 'sections.json').write_text(
-    json.dumps(where, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
+    json.dumps({'where': where, 'named': named}, ensure_ascii=False, separators=(',', ':')),
+    encoding='utf-8')
 print('figures:', len(used), '／ページ:', ', '.join(f for f, _, _ in PAGES),
-      f'／見出しの対応 {len(where)}件')
+      f'／見出しの対応 {len(where)}件（うち名前付き {len(named)}件）')

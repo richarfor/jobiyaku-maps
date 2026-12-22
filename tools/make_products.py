@@ -11,6 +11,7 @@ PMDAの添付文書は製造販売業者が著作権を持ち、無断の複製�
 CSVの1行目に検索条件が入っているので、成分名で検索したものか、
 薬効分類で検索したものかを自動で見分ける。
 """
+import vocab
 import csv, json, re, pathlib, sys, unicodedata
 import yakka_unit
 
@@ -51,9 +52,7 @@ def read_csv(path):
 # ユーザーが自分でまとめた1枚のCSVも読む。
 # 列：分類, 検索成分名, 取得時の分割条件, 販売名, 製造販売業者等, ...
 # 「取得時の分割条件」にリスク区分が入っている行からは、その製品の実際の区分が分かる。
-RISK = {'要指導医薬品': 'Y', '第１類医薬品': 'S', '第1類医薬品': 'S',
-        '第「２」類医薬品': 'A', '第「2」類医薬品': 'A',
-        '第２類医薬品': 'B', '第2類医薬品': 'B', '第３類医薬品': 'C', '第3類医薬品': 'C'}
+RISK = vocab.LEGAL          # 法律上の区分名 → 確認レベル（定義は vocab.py）
 # 甘草（カンゾウ）とその成分グリチルリチン酸は、飲み薬で重なると偽アルドステロン症の原因になる。
 # 外用薬は関係が薄いので、薬効分類で絞って取った行だけを飲み薬と見なす。
 KANZO = {'カンゾウ', 'グリチルリチン酸'}
@@ -159,6 +158,10 @@ def main():
                 ng.append(n)
         r['yen'] = round(yen, 1) if got else None
         r['ycov'] = [got, len(r['ing'])]
+    if not any(r.get("yen") is not None for r in prods.values()):
+        raise SystemExit('docs/data/yakka.json がありません（または読めません）。\n'
+                         '薬価が無いと「中身の処方換算」が全部 null になるので、ここで止めます。\n'
+                         'GitHub の Actions で薬価を取ってから、もう一度動かしてください。')
 
     items = sorted(prods.values(), key=lambda r: r['name'])
     data = {

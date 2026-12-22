@@ -4,6 +4,7 @@
 同じ成分の処方薬（単味）のうち最も安いものの薬価で1日分に換算した金額。
 成分どうしの効き目を比べる数字ではなく、同じ棚の中での中身の厚みを見るための数字。
 """
+import vocab
 import json, pathlib, sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import yakka_unit
@@ -12,7 +13,7 @@ ROOT = pathlib.Path(__file__).resolve().parent
 D = json.loads((ROOT.parent / 'docs' / 'data' / 'ingredients.json').read_text(encoding='utf-8'))
 YK = ROOT.parent / 'docs' / 'data' / 'yakka.json'
 PR = ROOT.parent / 'docs' / 'data' / 'products.json'
-TIER = {'Y': '要指導', 'S': '確認S', 'A': '確認A', 'B': '確認B', 'C': '確認C', 'rx': '処方のみ'}
+TIER = vocab.LABEL          # 定義は vocab.py
 
 unit = yakka_unit.build(json.loads(YK.read_text(encoding='utf-8'))['rows']) if YK.exists() else {}
 byname = {i['name']: i for i in D['ingredients']}
@@ -57,6 +58,22 @@ for short, title, mem in groups:
                    + f' | {pos(y)} |')
     out.append('')
 (ROOT / 'cheatsheet.md').write_text('\n'.join(out), encoding='utf-8')
+
+# 同じ中身を、画面でも開けるように JSON でも出す。
+# 解説ページの表とモーダルで2つの出所を持たないよう、ここで一緒に作る。
+sheet = []
+for short, title, mem in groups:
+    ys = sorted(y for _, _, y in mem if y is not None)
+    def pos2(y, ys=ys):
+        if y is None or len(ys) < 3: return ''
+        lo, hi = ys[len(ys) // 3], ys[len(ys) * 2 // 3]
+        return '安い' if y < lo else ('高い' if y >= hi else '中くらい')
+    sheet.append(dict(short=short, title=title, rows=[
+        dict(name=n, tier=i['tier'], tiercond=i['tiercond'], max1d=i['max1d'] or '',
+             std=i['std'] or '', yen=y, pos=pos2(y), purpose=i['purpose'])
+        for n, i, y in sorted(mem, key=lambda r: (-(r[2] or -1), r[0]))]))
+(ROOT.parent / 'docs' / 'data' / 'cheatsheet.json').write_text(
+    json.dumps(dict(shelves=sheet), ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
 
 # ── 中身の値段のヒートマップ（棚 × 成分）────────────────────────
 # 値段は薬価から計算したものなので、薬価が変われば図も変わる。手で描かずにデータから起こす。
@@ -103,8 +120,75 @@ def heatmap(groups, width, per_row, fname, title):
            + ''.join(lines) + '</svg>')
     (ROOT / fname).write_text(svg, encoding='utf-8')
 
+若 = sum(1 for sh, _t, mem in groups for _n, _i, y in mem if y is not None)
+if 若 == 0:
+    raise SystemExit('docs/data/yakka.json がありません（または読めません）。\n'
+                     '薬価が無いとチートシートの値段とヒートマップが作れないので、ここで止めます。\n'
+                     'GitHub の Actions で「薬価を取ってくる」を実行してから、もう一度動かしてください。')
+
+
+def howto(example, width, fname):
+    """「中身の値段」が何の数字なのかを、1成分の実際の計算で示す図。
+    金額も製品名も薬価表から取るので、薬価が変われば図の中身も変わる。"""
+    name, mx, per, src, spec, yenv = example
+    steps = [
+        ('①　市販のかぜ薬で、この成分を1日に使える上限',
+         f'{name}　{mx}',
+         '厚生労働省「かぜ薬の製造販売承認基準」による。全成分を同じ条件でそろえるため上限を使う'),
+        ('②　同じ成分の処方薬のうち、いちばん安いもの',
+         f'{src}（{spec}）　1mgあたり {per:.4f}円',
+         '国が決めた公定価格（薬価）。ブランド料や流通の取り分は入っていない'),
+        ('③　かけ算する',
+         f'{mx} × {per:.4f}円 ＝ 約{yenv:.0f}円',
+         'この成分を上限まで使ったとき、処方薬の値段でいくらになるか'),
+    ]
+    PAD, GAP, AR = 24, 10, 22
+    lines, y = [], 56
+    for h, big, note in steps:
+        bh = 62
+        lines.append(
+            f'<rect x="{PAD}" y="{y}" width="{width - PAD * 2}" height="{bh}" rx="9" fill="none" '
+            f'stroke="var(--cds-chart-axis)" stroke-width="1.25"/>'
+            f'<text x="{PAD + 13}" y="{y + 19}" font-size="11.5" fill="var(--cds-text-secondary)">{esc(h)}</text>'
+            f'<text x="{PAD + 13}" y="{y + 38}" font-size="13.5" font-weight="700" '
+            f'fill="var(--cds-text-primary)">{esc(big)}</text>'
+            f'<text x="{PAD + 13}" y="{y + 54}" font-size="11" fill="var(--cds-text-secondary)">{esc(note)}</text>')
+        y += bh
+        lines.append(f'<path d="M{width / 2} {y + 3}V{y + AR - 4}" fill="none" stroke="var(--cds-chart-axis)" '
+                     f'stroke-width="1.5" marker-end="url(#how-a)"/>')
+        y += AR
+    lines.append(
+        f'<rect x="{PAD}" y="{y}" width="{width - PAD * 2}" height="46" rx="9" '
+        f'fill="var(--cds-chart-categorical-1)" fill-opacity="0.14" '
+        f'stroke="var(--cds-chart-categorical-1)" stroke-width="1.75"/>'
+        f'<text x="{PAD + 13}" y="{y + 29}" font-size="13.5" font-weight="700" '
+        f'fill="var(--cds-text-primary)">{esc(name)}の「中身の値段」＝ 1日分 約{yenv:.0f}円</text>')
+    y += 46 + 8
+    lines.append(f'<text x="{PAD}" y="{y + 14}" font-size="11" fill="var(--cds-text-secondary)">'
+                 f'店頭でいくらで売られているかとは別の数字です。金額の大小は効き目の順位でもありません。</text>')
+    svg = (f'<svg viewBox="0 0 {width} {y + 26}" role="img" aria-label="中身の値段の出し方" '
+           f'xmlns="http://www.w3.org/2000/svg" font-family="inherit">'
+           f'<defs><marker id="how-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" '
+           f'orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--cds-chart-axis)"/></marker></defs>'
+           f'<text x="{PAD}" y="26" font-size="15" font-weight="600" fill="var(--cds-text-primary)">'
+           f'「中身の値段」は、こうやって出している（例：{esc(name)}）</text>'
+           f'<text x="{PAD}" y="44" font-size="11.5" fill="var(--cds-text-secondary)">'
+           f'市販薬の成分を、同じ成分の処方薬の値段に置き換えると1日いくらか、という計算です。</text>'
+           + ''.join(lines) + '</svg>')
+    (ROOT / fname).write_text(svg, encoding='utf-8')
+
+EX = next((sh, r) for sh, _t, m in groups for sh, r in [(sh, r) for r in m] if r[0] == 'イブプロフェン')[1]
+_n, _i, _y = EX
+_per, _src, _spec = yakka_unit.lookup(unit, _n)
+howto((_n, _i['max1d'], _per, _src, _spec, _y), 760, 'svg/x12.svg')
+howto((_n, _i['max1d'], _per, _src, _spec, _y), 340, 'svg_m/x12.svg')
+
 heatmap(groups, 760, 4, 'svg/x10.svg', '棚ごとの「中身の値段」（1日分・処方薬の薬価に換算）')
 heatmap(groups, 340, 2, 'svg_m/x10.svg', '棚ごとの「中身の値段」')
+# 画面のモーダルでも同じ図を出すので、サイトから読める場所にも置く
+import shutil
+shutil.copyfile(ROOT / 'svg' / 'x10.svg', ROOT.parent / 'docs' / 'data' / 'cheat-heat.svg')
+shutil.copyfile(ROOT / 'svg_m' / 'x10.svg', ROOT.parent / 'docs' / 'data' / 'cheat-heat-m.svg')
 
 # 成分ごとの値段と棚の中での位置を、辞書にも書き戻す（「薬を調べる」で使う）
 ING = ROOT.parent / 'docs' / 'data' / 'ingredients.json'

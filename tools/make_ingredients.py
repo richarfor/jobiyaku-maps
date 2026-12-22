@@ -1,4 +1,5 @@
 import json, re
+import vocab
 from official import resolve
 A={'brain':'脳・神経・こころ','pain':'熱・痛み','nose':'目・鼻・アレルギー','lung':'のど・咳・肺','stomach':'胃','gut':'腸','skin':'皮膚','muscle':'筋肉・関節（外用）','heart':'心臓・血管・代謝','infection':'感染症','hormone':'ホルモン・免疫・がん','kampo':'漢方','urinary':'泌尿器・生殖','vitamin':'栄養・ビタミン','other':'その他'}
 R=[]
@@ -321,5 +322,5 @@ for key,title,members,lead,src in AUTO:
     for nm in ms: _byname[nm]['cmpkey']=key
 
 GROUPS={'nsaid':'飲み薬のNSAIDs（痛み止め）','apap':'アセトアミノフェン','antihist':'抗ヒスタミン成分','acid':'胃酸を抑える薬','sedative':'眠くなる鎮静成分','antitussive':'咳止め成分','lax-stim':'刺激性の便秘薬','anticoagulant':'血栓を防ぐ薬','ssri':'SSRI','hypnotic':'睡眠薬','combo-cold':'総合感冒薬','anti-inflam':'のどの炎症を抑える成分','antiseptic':'殺菌成分'}
-json.dump(dict(areas=A,groups=GROUPS,compare=CMP,tiers={'S':'確認レベルS（第1類。薬剤師から説明を受けて買う）','A':'確認レベルA（指定第2類。注意書きが目立つ場所に置かれる）','B':'確認レベルB（第2類）','C':'確認レベルC（第3類）','rx':'処方のみ'},flags={'濫':'指定濫用防止医薬品の成分','15':'15歳未満は使えない／条件付きで避ける','妊':'妊娠後期は使えない','眠':'眠くなることがある（運転注意）','光':'光線過敏に注意'},ingredients=R),open('docs/data/ingredients.json','w'),ensure_ascii=False,indent=0)
+json.dump(dict(areas=A,groups=GROUPS,compare=CMP,tiers=vocab.as_json(),flags={'濫':'指定濫用防止医薬品の成分','15':'15歳未満は使えない／条件付きで避ける','妊':'妊娠後期は使えない','眠':'眠くなることがある（運転注意）','光':'光線過敏に注意'},ingredients=R),open('docs/data/ingredients.json','w'),ensure_ascii=False,indent=0)
 print(len(R))
