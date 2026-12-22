@@ -9,12 +9,13 @@
 
 <div class="tabs" role="tablist">
 <button class="tab on" data-tab="name" role="tab">名前で調べる</button>
-<button class="tab" data-tab="box" role="tab">箱の成分から調べる</button>
+<button class="tab" data-tab="box" role="tab">成分欄を貼って調べる</button>
 <button class="tab" data-tab="shelf" role="tab" id="tab-shelf-btn" hidden>症状から製品を探す</button>
 <button class="tab" data-tab="maker" role="tab" id="tab-maker-btn" hidden>会社を調べる</button>
 </div>
 
 <section class="panel" id="tab-name">
+<p class="lead"><b>製品名・成分名のどちらからでも引ける画面です。</b>製品名を入れるとその中身と、中身が近い製品が出ます。成分名を入れると、その成分の位置づけと、その成分が入っている市販薬の一覧が出ます。</p>
 <div class="modes" role="radiogroup" aria-label="探す対象">
 <label><input type="radio" name="world" value="otc" checked> 市販薬</label>
 <label><input type="radio" name="world" value="rx"> 処方薬</label>
@@ -26,7 +27,8 @@
 </section>
 
 <section class="panel" id="tab-box" hidden>
-<p class="hint">製品名で見つからないときや、索引に入っていない成分を調べたいときに使います。箱の「成分・分量」の欄を見て、成分名をそのまま書き写すか貼り付けてください。量（mgなど）は書いても書かなくても構いません。</p>
+<p class="lead"><b>手元にある薬の箱を、まるごと読み解く画面です。</b>箱の「成分・分量」の欄をそのまま貼り付けると、入っている成分を1つずつ分解して、それぞれが何のための成分か、どの成分が重なっているか、全部で1日いくら分の中身かを出します。製品名が索引に無い薬でも使えます。</p>
+<p class="hint">成分名を書き写すか貼り付けてください。量（mgなど）は書いても書かなくても構いません。1行に1成分でも、続けて書いても読み取れます。</p>
 <textarea id="boxtext" rows="5" placeholder="例：アセトアミノフェン 900mg　ジヒドロコデインリン酸塩 24mg　dl-メチルエフェドリン塩酸塩 60mg　クロルフェニラミンマレイン酸塩 7.5mg"></textarea>
 <div id="boxresult"></div>
 </section>

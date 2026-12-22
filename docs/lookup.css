@@ -179,3 +179,7 @@ dl.mmodel dd{margin:0}
 button.linkish{font:inherit;font-size:inherit;color:var(--accent);background:none;border:0;
   padding:0;cursor:pointer;text-decoration:underline;text-underline-offset:2px}
 button.linkish:hover{text-decoration-thickness:2px}
+.pcard h3 button.linkish{font-weight:inherit;font-size:inherit;color:inherit;
+  text-decoration-color:var(--line-strong)}
+.pcard h3 button.linkish:hover{color:var(--accent);text-decoration-color:currentColor}
+#ingq{margin:10px 0 2px}

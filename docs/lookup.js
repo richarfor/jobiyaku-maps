@@ -122,8 +122,28 @@ function candidates(raw, opt) {
   let total = out.length;
   if (W === 'otc' && window.Products && Products.ready) {
     const got = Products.find(raw, opt.prodLimit || 30);
-    for (const pr of got) out.push({type: 'prod', prod: pr});
+    const seen = new Set();
+    for (const pr of got) { out.push({type: 'prod', prod: pr, why: 'name'}); seen.add(pr.name); }
     total += (got.total || got.length);
+    // 成分名で当たったときは、その成分が入っている製品も出す。
+    // 製品名の一致だけだと、ロキソプロフェンと入れてもロキソニンSが出てこない。
+    const ings = out.filter(o => o.type === 'dict').map(o => o.ing.name);
+    if (ings.length) {
+      const has = Products.find('', 0, p2 => !seen.has(p2.name) && (p2.ing || []).some(i => ings.includes(i)));
+      // 製品名が成分名そのままのもの（ジェネリック的な名前）は後ろに回す。
+      // 先に出すべきなのは、棚で名前を見かけるブランド製品のほう。
+      const brandish = p2 => ings.some(i => norm(p2.name).includes(norm(i))) ? 1 : 0;
+      has.sort((a, b) => brandish(a) - brandish(b)
+                         || (a.ing || []).length - (b.ing || []).length
+                         || a.name.localeCompare(b.name, 'ja'));
+      // 何十件もあるので、任意の数件を並べるより「何件ある」と伝えて成分の画面へ送る
+      for (const o of out.filter(x => x.type === 'dict')) {
+        // 名前でも当たった製品を除くと詳細画面の件数とずれるので、総数で数える
+        const b2 = stripName(o.ing.name);
+        const n = Products.find('', 0, p2 => (p2.ing || []).some(x => x === o.ing.name || x === b2)).length;
+        if (n) o.prodCount = n;
+      }
+    }
   }
   if (W === 'rx') {
     const seen = new Set(); let n = 0;
@@ -142,10 +162,12 @@ function candidates(raw, opt) {
 function rowHtml(o) {
   if (o.type === 'dict')
     return `${tierBadge(o.ing.tier, o.ing.tiercond)}<b>${esc(o.hit)}</b>`
-      + `<span class="sub">成分：${esc(o.ing.name)}｜${esc(D.areas[o.ing.area])}｜${esc(o.ing.purpose)}</span>`;
+      + `<span class="sub">成分：${esc(o.ing.name)}｜${esc(D.areas[o.ing.area])}｜${esc(o.ing.purpose)}`
+      + `${o.prodCount ? `｜<b>この成分が入っている市販薬 ${o.prodCount}件</b>` : ''}</span>`;
   if (o.type === 'prod')
     return `${tierBadge(prodTier(o.prod))}<b>${esc(o.prod.name)}</b>`
-      + `<span class="sub">市販薬の製品｜${esc(o.prod.maker)}`
+      + `<span class="sub">${o.why === 'ing' ? 'この成分が入っている市販薬' : '市販薬の製品'}`
+      + `｜${esc(o.prod.maker)}`
       + `${o.prod.ing.length ? '｜成分：' + esc(o.prod.ing.join('、')) : ''}</span>`;
   return `${tierBadge('rx')}<b>${esc(o.row[1])}</b>`
     + `<span class="sub">${esc(o.row[3])}｜成分：${esc(o.row[2])}｜${esc(classOf(o.row[0]).label)}</span>`;
@@ -210,6 +232,64 @@ function bindPmdaCopy(root) {
 }
 
 // 同じ目的の成分を並べて比べる。「結局どれを選ぶか」はここで見る
+// 「中身の値段」が出せないときに、なぜ出せないのかを書く。
+// 空欄のままだと「安い」とも「高い」とも読めてしまう。
+// 判定は tools/make_cheatsheet.py が成分ごとに noyen として書き出している（ここでは判定しない）
+const NOYEN = {
+  std: 'かぜ薬の承認基準の対象外で、1日に使える上限が成分ごとに決まっていないため、'
+     + '同じ条件でそろえた計算ができません。箱の用法・用量を見てください',
+  dose: 'この資料が1日に使える上限を持っていない成分です。箱の用法・用量を見てください',
+  rx: '同じ成分の処方薬（配合剤でない単味のもの）が薬価リストに無いため、処方薬の値段に換算できません',
+  other: '計算に必要な値がそろいませんでした',
+};
+const noYenReason = i => NOYEN[i.noyen] || NOYEN.other;
+
+// この成分が入っている市販薬の一覧。成分を調べたときの着地点になる
+const INGPROD_MAX = 60;
+function ingProducts(ing) {
+  if (!window.Products || !Products.ready || !ing) return '';
+  // 「ロキソプロフェン（外用）」のように括弧で剤形を分けている成分は、索引側が括弧なしなのでそこも見る
+  const base = stripName(ing.name);
+  const hit = Products.find('', 0, p2 => (p2.ing || []).some(n => n === ing.name || n === base));
+  if (!hit.length) {
+    // 索引は成分をひとつずつ指定して集めたもの。未収集の成分は0件になる。
+    // 黙って何も出さないと「この成分の市販薬は無い」と読まれてしまう
+    const cov = (Products.meta && Products.meta.ings) ? Products.meta.ings.length : 0;
+    return `<section class="panel"><h2>${esc(ing.name)}が入っている市販薬</h2>
+      <p class="hint">この資料の製品索引には、${esc(ing.name)}で集めた製品がありません。
+      索引は成分をひとつずつ指定してPMDAの検索結果から作っており、いまは${cov}成分ぶんしか入っていないためです。
+      「入っている市販薬が無い」という意味ではありません。下の案内から国のページで探せます。</p></section>`;
+  }
+  const brandish = p2 => norm(p2.name).includes(norm(base)) ? 1 : 0;
+  hit.sort((a, b) => brandish(a) - brandish(b)
+                     || (TORDER[prodTier(b)] || 0) - (TORDER[prodTier(a)] || 0)
+                     || (a.ing || []).length - (b.ing || []).length
+                     || a.name.localeCompare(b.name, 'ja'));
+  INGHITS = hit;
+  return `<section class="panel"><h2>${esc(ing.name)}が入っている市販薬（${hit.length}件）</h2>
+    <p class="hint">この資料の索引にあるものだけです。成分の数が少ない製品（＝この成分が主役の製品）から並べています。
+    製品名を押すと、その製品の中身と、中身が近い製品を見られます。</p>
+    <input id="ingq" type="search" placeholder="製品名で絞り込む（例：ロキソニン、テープ）" autocomplete="off">
+    <div id="ingprods"></div></section>`;
+}
+// 一覧の描画。絞り込みのたびに呼ぶ
+function renderIngProds() {
+  const box = $('#ingprods'); if (!box) return;
+  const q = norm(($('#ingq') || {}).value || '');
+  const list = q ? INGHITS.filter(p2 => norm(p2.name).includes(q)) : INGHITS;
+  box.innerHTML = list.slice(0, INGPROD_MAX)
+      .map(pr => `<button class="row ip" data-n="${esc(pr.name)}">${rowHtml({type: 'prod', prod: pr})}</button>`).join('')
+    + (list.length > INGPROD_MAX
+        ? `<p class="hint">${list.length}件のうち${INGPROD_MAX}件を表示しています。製品名を入れると絞り込めます。</p>`
+        : (q ? `<p class="hint">${list.length}件が当てはまりました。</p>` : ''))
+    + (!list.length ? '<p class="hint">当てはまる製品がありませんでした。</p>' : '');
+  box.querySelectorAll('.ip').forEach(b => b.onclick = () => {
+    const pr = INGHITS.find(x => x.name === b.dataset.n);
+    if (pr) showDetail({type: 'prod', prod: pr});
+  });
+}
+let INGHITS = [];
+
 function compareBlock(ing) {
   if (!ing || !D.compare) return '';
   const key = Object.keys(D.compare).find(k => D.compare[k].members.includes(ing.name));
@@ -225,8 +305,10 @@ function compareBlock(ing) {
       <tbody>${rows.map(i => `<tr${i.name === ing.name ? ' class="me"' : ''}>
         <th>${esc(i.name)}${i.otc.length ? `<span class="sub">${esc(i.otc[0])}</span>` : ''}</th>
         <td>${tierBadge(i.tier, i.tiercond)}${i.tiercond ? `<span class="sub">${esc(i.tiercond)}の製品のみ。ほかは第2類か第3類</span>` : ''}</td>
-        <td>${i.yen != null ? `約${i.yen < 1 ? i.yen.toFixed(2) : i.yen < 10 ? i.yen.toFixed(1) : Math.round(i.yen)}円`
-          + (i.yenpos ? `<span class="sub">棚の中では${esc(i.yenpos)}</span>` : '') : '<span class="sub">―</span>'}</td>
+        <td>${i.yen != null
+          ? `約${i.yen < 1 ? i.yen.toFixed(2) : i.yen < 10 ? i.yen.toFixed(1) : Math.round(i.yen)}円`
+            + (i.yenpos ? `<span class="sub">棚の中では${esc(i.yenpos)}</span>` : '')
+          : `―<span class="sub">${esc(noYenReason(i))}</span>`}</td>
         ${C.cols.map((_, k) => `<td>${esc(i.cmp[k] || '―')}</td>`).join('')}
         <td>${YAKKA.length ? esc(price(i)) : '<span class="sub">データ未取得</span>'}</td></tr>`).join('')}</tbody>
     </table></div>
@@ -277,6 +359,15 @@ function prodGroups(pr) {
 // 横長の表はスマホで切れるので、1製品を1枚のカードにして縦に積む。
 // 列（症状）は、並べた製品のどれかが埋めているものだけに絞る。そうすると空欄だらけにならず、
 // どのカードも同じ行を同じ順で持つので、目で突き合わせられる。
+// くらべるカードの製品名から、その製品の詳細へ移る
+function bindOpenCard(root) {
+  if (!root) return;
+  root.querySelectorAll('.opencard').forEach(b => b.onclick = () => {
+    const pr = (window.Products && Products.ready) ? Products.find(b.dataset.n, 1, p2 => p2.name === b.dataset.n)[0] : null;
+    if (pr) showDetail({type: 'prod', prod: pr});
+  });
+}
+
 function prodCards(list, opt) {
   opt = opt || {};
   const ks = groupKeys().filter(k => list.some(pr => prodGroups(pr).includes(k)));
@@ -304,7 +395,9 @@ function prodCards(list, opt) {
     const by = cells[n], isRef = n === ri;
     const yenOK = pr.yen != null && pr.ycov && pr.ycov[0] >= 2 && pr.ycov[0] / pr.ycov[1] >= 0.5;
     return `<article class="pcard${isRef ? ' me' : ''}">
-      <header><h3>${esc(pr.name)}</h3>${isRef && list.length > 1 ? '<span class="refmark">基準</span>' : ''}${tierBadge(prodTier(pr), pr.rtier ? '' : null)}</header>
+      <header><h3>${pr.cls !== undefined
+        ? `<button class="linkish opencard" data-n="${esc(pr.name)}">${esc(pr.name)}</button>`
+        : esc(pr.name)}</h3>${isRef && list.length > 1 ? '<span class="refmark">基準</span>' : ''}${tierBadge(prodTier(pr), pr.rtier ? '' : null)}</header>
       ${pr.maker ? `<p class="maker">${esc(pr.maker.replace(/^製造販売元／/, ''))}</p>` : ''}
       <dl>${ks.map(k => {
         const sameAsRef = isRef || by[k] === base[k];
@@ -336,12 +429,26 @@ function shelfBlock(pr) {
                        || a.name.localeCompare(b.name, 'ja'));
   const top = peers.slice(0, 14);
   const list = [pr, ...top];
+  const cards = prodCards(list, {ref: pr.name});
+  // 棚に当てはまる成分が1つも無いと、カードが1枚も作れない。
+  // 漢方製剤のように索引が甘草の有無しか持っていない製品がこれに当たる。
+  // 見出しだけ出すと「比較したが差が無い」と読めてしまうので、理由を書く。
+  if (!cards) {
+    const kampo = (pr.cls || []).includes('漢方製剤') || (pr.flags || []).includes('kampo');
+    return `<section class="panel"><h2>中身が近い製品をくらべる</h2>
+      <p class="hint">${kampo
+        ? `漢方製剤は、この索引が甘草（カンゾウ）を含むかどうかしか記録していないため、中身を並べて比べられません。`
+          + `漢方薬は処方そのもので中身が決まるので、箱に書かれた処方名で選ぶことになります。${secLink('kampo')}`
+        : `この製品について索引が持っている成分（${esc((pr.ing || []).join('、') || 'なし')}）は、`
+          + `症状別の棚のどれにも当てはまらないため、並べて比べられません。`}
+      下の案内から、国のページで成分・分量を確かめられます。</p></section>`;
+  }
   const worst = sim(top[top.length - 1]);
   return `<section class="panel"><h2>中身が近い製品をくらべる</h2>
     <p class="hint">成分の重なりが大きい順に、${esc(myCls.size ? [...myCls].join('・') : 'この製品')}と同じ種類の製品を並べました。
     いちばん近いもので成分の${Math.round(sim(top[0]) * 100)}％、${top.length}番目で${Math.round(worst * 100)}％が重なります。
     成分は索引で分かっている範囲だけなので、空欄は「入っていない」ではなく「この索引では分からない」です。箱の成分欄で確かめてください。</p>
-    ${prodCards(list, {ref: pr.name})}
+    ${cards}
     <p class="hint">症状がいくつも重なっているときは、埋まっている欄が多い製品のほうが1箱で足ります。症状が1つだけなら、その欄だけ埋まっている製品のほうが余計な成分を飲まずに済みます。${secLink('tier')}</p></section>`;
 }
 // 症状から製品を探す
@@ -575,6 +682,7 @@ function prodDetail(pr) {
   } else {
     t += `<tr><th>入っている成分</th><td>この索引では分かりません。<span class="sub">製品名で取り込んだCSVには成分が入っていません。下の案内からPMDAの添付文書を開くと、成分・分量の欄が読めます。</span></td></tr>`;
   }
+  moveTrayInto(null);   // 枠を外に出してから描き直す。中に入れたままだと消えてしまう
   $('#detail').innerHTML = `<h2>${tierBadge(tier)}${esc(pr.name)}</h2>`
     + `<p class="what">${ings.length ? esc(ings.map(i => i.purpose).join(' ／ ')) : '市販薬の製品です。'}</p>`
     + `<table class="kv">${t}</table>`
@@ -590,6 +698,7 @@ function prodDetail(pr) {
     + pmdaBlock(pr.name, `「${pr.name}」の添付文書は、国の検索ページで開けます。成分・分量の欄に、入っている成分と量がすべて書かれています。`);
   $('#detail').hidden = false;
   bindPmdaCopy($('#detail'));
+  bindOpenCard($('#detail'));
   $('#detail').querySelectorAll('.gomaker').forEach(b => b.onclick = () => {
     const info = MAKERS.get(b.dataset.maker);
     if (!info) return;
@@ -652,12 +761,16 @@ function showDetail(o) {
     if (ing.flags.length) t += `<tr><th>注意の印</th><td><ul class="flags">${flagList(ing.flags)}</ul><span class="sub">${secLink('caution')}</span></td></tr>`;
     if (ing.note) t += `<tr><th>補足</th><td>${esc(ing.note)}</td></tr>`;
   }
+  moveTrayInto(null);
   $('#detail').innerHTML = top + `<table class="kv">${t}</table><p><button id="totray" class="ghost">並べて確かめるに入れる</button></p>`
     + (ing ? compareBlock(ing) : '')
+    + (ing ? ingProducts(ing) : '')
     + (ing ? pmdaBlock(ing.name, `「${ing.name}」が入っている市販薬の製品名は、国の検索ページで探せます。`) : '');
   $('#detail').hidden = false;
   bindPmdaCopy($('#detail'));
   moveTrayInto(null);
+  bindOpenCard($('#detail'));
+  if ($('#ingq')) { $('#ingq').addEventListener('input', renderIngProds); renderIngProds(); }
   $('#totray').onclick = () => addTray(trayItem);
   $('#detail').scrollIntoView?.({behavior: 'smooth', block: 'start'});
 }
@@ -761,6 +874,7 @@ function initTrayAdd() {
 function renderTray() {
   // 製品名で足せるなら、空でもパネルを出しておく（入口が見えないと使われない）
   const panel = $('#traypanel');
+  if (!panel) return;
   panel.hidden = !TRAY.length && !(window.Products && Products.ready);
   const inDetail = !!panel.closest('#detail');
   const h = panel.querySelector('h2');
@@ -791,6 +905,7 @@ function renderTray() {
                 {ref: (TRAY.find(x => x.origin) || asCards[0] || {}).name,
                  remove: pr => (TRAY.find(x => x.name === pr.name) || {}).id})
     : '';
+  bindOpenCard($('#traycards'));
   $('#traycards').querySelectorAll('.del').forEach(b => b.onclick = () => {
     TRAY = TRAY.filter(x => String(x.id) !== b.dataset.id); renderTray();
   });

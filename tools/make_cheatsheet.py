@@ -210,9 +210,34 @@ for sh, _t, mem in groups:
         if y is None or len(ys) < 3: continue
         lo, hi = ys[len(ys) // 3], ys[len(ys) * 2 // 3]
         pos_of[i['name']] = '安い' if y < lo else ('高い' if y >= hi else '中くらい')
+# 棚に入っていない成分も、1日最大分量と処方薬の単価がそろえば同じ式で計算できる。
+# 以前は棚の中だけで計算していたので、辞書の大半が理由もなく空欄になっていた。
+extra = 0
 for i in d2['ingredients']:
     if i['name'] in yen_of and yen_of[i['name']] is not None:
         i['yen'] = yen_of[i['name']]
-        i['yenpos'] = pos_of.get(i['name'], '')
+        i['yenpos'] = pos_of.get(i['name'], '')          # 位置は棚の中での比較なので棚の成分だけ
+        continue
+    y = yen_per_day(i)
+    if y is not None:
+        i['yen'] = y
+        extra += 1
+
+# なぜ計算できなかったのかを、成分ごとに記録する（画面で理由を出すため）
+for i in d2['ingredients']:
+    if i.get('yen') is not None:
+        i.pop('noyen', None); continue
+    d = yakka_unit.dose_mg(i.get('max1d') or '')
+    if not d:
+        i['noyen'] = 'std' if '対象外' in (i.get('std') or '') else 'dose'
+    elif not yakka_unit.lookup(unit, i['name']):
+        i['noyen'] = 'rx'
+    else:
+        i['noyen'] = 'other'
+
 ING.write_text(json.dumps(d2, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
-print(f'チートシート：{len(rows)}成分／{len(groups)}棚／値段を入れた成分 {sum(1 for v in yen_of.values() if v is not None)}')
+inshelf = sum(1 for v in yen_of.values() if v is not None)
+import collections as _c
+why = _c.Counter(i['noyen'] for i in d2['ingredients'] if i.get('noyen'))
+print(f'チートシート：{len(rows)}成分／{len(groups)}棚／値段を入れた成分 {inshelf + extra}'
+      f'（棚の中 {inshelf}・棚の外 {extra}）／出せない理由 {dict(why)}')
