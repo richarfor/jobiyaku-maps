@@ -12,6 +12,7 @@ CSVの1行目に検索条件が入っているので、成分名で検索した�
 薬効分類で検索したものかを自動で見分ける。
 """
 import csv, json, re, pathlib, sys, unicodedata
+import yakka_unit
 
 ROOT = pathlib.Path(__file__).resolve().parent
 SRC  = ROOT / 'pmda_csv'
@@ -53,19 +54,38 @@ def read_csv(path):
 RISK = {'要指導医薬品': 'Y', '第１類医薬品': 'S', '第1類医薬品': 'S',
         '第「２」類医薬品': 'A', '第「2」類医薬品': 'A',
         '第２類医薬品': 'B', '第2類医薬品': 'B', '第３類医薬品': 'C', '第3類医薬品': 'C'}
+# 甘草（カンゾウ）とその成分グリチルリチン酸は、飲み薬で重なると偽アルドステロン症の原因になる。
+# 外用薬は関係が薄いので、薬効分類で絞って取った行だけを飲み薬と見なす。
+KANZO = {'カンゾウ', 'グリチルリチン酸'}
+
+def parse_cond(text):
+    """検索条件の文字列から {薬効分類, リスク区分, 剤形, 検索語} を取り出す"""
+    out = {}
+    for part in re.split(r'[／/]', text or ''):
+        m = re.match(r'\s*(薬効分類|リスク区分|剤形|検索語)\s*[:：]\s*(.+?)\s*$', part)
+        if m: out[m.group(1)] = m.group(2)
+    return out
 
 def read_merged(path):
-    """まとめ済みCSVを読み、[(成分, 薬効分類, 販売名, 製造販売業者, 実際のリスク区分)] を返す"""
+    """まとめ済みCSVを読む。列は 分類 / 検索成分名 / 検索条件 / 販売名 / 製造販売業者等。
+       「取得時の分割条件」という古い列名にも対応する。"""
     rows = list(csv.DictReader(path.read_text(encoding='utf-8-sig').splitlines()))
     if not rows or '検索成分名' not in rows[0] or '販売名' not in rows[0]:
         return None
+    ckey = '検索条件' if '検索条件' in rows[0] else '取得時の分割条件'
     out = []
     for r in rows:
         name = (r.get('販売名') or '').strip()
         if not name: continue
-        cond = (r.get('取得時の分割条件') or '').strip()
-        out.append(((r.get('検索成分名') or '').strip(), (r.get('分類') or '').strip(),
-                    name, (r.get('製造販売業者等') or '').strip(), RISK.get(cond, '')))
+        c = parse_cond(r.get(ckey) or '')
+        out.append({
+            'ing':   (r.get('検索成分名') or '').strip(),
+            'maker': (r.get('製造販売業者等') or '').strip(),
+            'name':  name,
+            'cls':   c.get('薬効分類', ''),
+            'rtier': RISK.get(c.get('リスク区分', ''), ''),
+            'term':  c.get('検索語', ''),
+        })
     return out
 
 def main():
@@ -77,14 +97,25 @@ def main():
     for f in files:
         merged = read_merged(f)
         if merged is not None:
-            for ing, grp, name, maker, rtier in merged:
+            for m in merged:
+                ing, cls = m['ing'], m['cls']
                 if ing and ing not in ing_set: ing_set.append(ing)
-                k = norm(name)
-                r = prods.setdefault(k, {'name': name, 'maker': maker, 'ing': [], 'cls': [], 'rtier': ''})
+                if cls and cls not in cls_set: cls_set.append(cls)
+                k = norm(m['name'])
+                r = prods.setdefault(k, {'name': m['name'], 'maker': m['maker'],
+                                         'ing': [], 'cls': [], 'rtier': '', 'flags': set(), 'warn': set()})
                 if ing and ing not in r['ing']: r['ing'].append(ing)
-                if rtier and not r['rtier']: r['rtier'] = rtier
-            got = len({m[2] for m in merged})
-            print(f'{f.name}: まとめ済みCSV / {len(merged)}行・製品{got}件・成分{len({m[0] for m in merged})}種')
+                if cls and cls not in r['cls']: r['cls'].append(cls)
+                if m['rtier'] and not r['rtier']: r['rtier'] = m['rtier']
+                # 甘草由来の印は、薬効分類で絞って取った行（＝飲み薬）だけに立てる
+                if ing in KANZO and cls: r['flags'].add('kanzo')
+                if ing == 'マオウ': r['flags'].add('maou')
+                if '漢方' in cls: r['flags'].add('kampo')
+                # ビタミンB1は部分一致でB12を拾いうる。化学名で裏が取れない製品は印を付ける
+                if ing == 'ビタミンB1':
+                    r['warn'].add('b1' if 'チアミン' in m['term'] else 'b1?')
+            print(f"{f.name}: まとめ済みCSV / {len(merged)}行・製品{len({m['name'] for m in merged})}件"
+                  f"・成分{len({m['ing'] for m in merged})}種")
             continue
         cond, body = read_csv(f)
         ing, cls = cond.get('成分名', ''), cond.get('薬効分類', '')
@@ -92,7 +123,7 @@ def main():
         if cls and cls not in cls_set: cls_set.append(cls)
         for name, maker in body:
             k = norm(name)
-            r = prods.setdefault(k, {'name': name, 'maker': maker, 'ing': [], 'cls': [], 'rtier': ''})
+            r = prods.setdefault(k, {'name': name, 'maker': maker, 'ing': [], 'cls': [], 'rtier': '', 'flags': set(), 'warn': set()})
             if ing and ing not in r['ing']: r['ing'].append(ing)
             if cls and cls not in r['cls']: r['cls'].append(cls)
         label = '／'.join(f'{k}={v}' for k, v in cond.items()) or '条件不明'
@@ -100,18 +131,54 @@ def main():
         if len(body) >= 1000:
             print(f'  ※1000件に達しています。PMDA側の上限なので、薬効分類を足して分けて出し直してください。')
 
+    # 中身を処方の薬価に換算する（できる範囲で）
+    yk = ROOT.parent / 'docs' / 'data' / 'yakka.json'
+    ing_json = ROOT.parent / 'docs' / 'data' / 'ingredients.json'
+    unit, dose = {}, {}
+    if yk.exists() and ing_json.exists():
+        unit = yakka_unit.build(json.loads(yk.read_text(encoding='utf-8'))['rows'])
+        ID = json.loads(ing_json.read_text(encoding='utf-8'))
+        alias = {}
+        for i in ID['ingredients']:
+            for a in [i['name']] + list(i.get('alias') or []):
+                alias[yakka_unit.base(a)] = i
+        for n in ing_set:
+            i = alias.get(yakka_unit.base(n))
+            d = yakka_unit.dose_mg(i['max1d']) if i else None
+            u = yakka_unit.lookup(unit, n)
+            if d and u: dose[n] = (d, u[0], u[1])
+        print(f'中身の処方換算：{len(dose)}/{len(ing_set)}成分で単価と1日量がそろいました')
+    for r in prods.values():
+        # チアミンで裏が取れなかったビタミンB1は、B12の可能性を残す
+        if 'b1?' in r['warn'] and 'b1' not in r['warn']: r['flags'].add('b1-unsure')
+        yen, got, ng = 0.0, 0, []
+        for n in r['ing']:
+            if n in dose:
+                yen += dose[n][0] * dose[n][1]; got += 1
+            else:
+                ng.append(n)
+        r['yen'] = round(yen, 1) if got else None
+        r['ycov'] = [got, len(r['ing'])]
+
     items = sorted(prods.values(), key=lambda r: r['name'])
     data = {
         'source': 'PMDA 一般用医薬品・要指導医薬品 情報検索（検索結果のCSV出力）',
         'note': '販売名と製造販売業者のみ。添付文書の本文は含みません。',
         'ingredients': ing_set, 'classes': cls_set,
+        'yakka_note': '中身の処方換算額は、各成分を国の承認基準の1日最大分量でそろえ、'
+                      '同じ成分の処方薬（単味）のうち最も安いものの薬価で計算した1日分の金額です。'
+                      '実際の配合量は箱の添付文書にしかないため、全製品を同じ条件でそろえた比較になります。',
         'products': [[r['name'], r['maker'],
                       [ing_set.index(x) for x in r['ing']],
                       [cls_set.index(x) for x in r['cls']],
-                      r.get('rtier', '')] for r in items],
+                      r.get('rtier', ''), r.get('yen'), r.get('ycov'),
+                      sorted(r.get('flags') or [])] for r in items],
     }
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(json.dumps(data, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
+    import collections as _c
+    fc = _c.Counter(f for r in items for f in (r.get('flags') or []))
+    print('印:', dict(fc))
     nr = sum(1 for r in items if r.get('rtier'))
     print(f'→ {OUT.relative_to(ROOT.parent)}  製品{len(items)}件／成分{len(ing_set)}／分類{len(cls_set)}'
           f'／実際のリスク区分が分かる製品{nr}件')
