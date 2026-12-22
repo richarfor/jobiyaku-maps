@@ -15,7 +15,7 @@
         if (!r.ok) throw 0;
         const d = await r.json();
         S.rows = d.products || []; S.ing = d.ingredients || []; S.cls = d.classes || [];
-        S.meta = {source: d.source, note: d.note, ings: S.ing, classes: S.cls};
+        S.meta = {source: d.source, note: d.note, ings: S.ing, classes: S.cls, yakka_note: d.yakka_note};
         S.state = 'done';
       } catch { S.state = 'fail'; }
     })();
@@ -32,7 +32,8 @@
       const rec = {name: r[0], maker: r[1],
                    ing: (r[2] || []).map(i => S.ing[i]).filter(Boolean),
                    cls: (r[3] || []).map(i => S.cls[i]).filter(Boolean),
-                   rtier: r[4] || ''};
+                   rtier: r[4] || '', yen: r[5], ycov: r[6] || [0, 0],
+                   flags: r[7] || [], key: (r[2] || []).slice().sort((a, b) => a - b).join(',')};
       if (pick ? pick(rec) : norm(r[0]).includes(n)) {
         out.push(rec);
         if (limit && out.length >= limit) break;
@@ -41,6 +42,20 @@
     return out;
   }
 
-  window.Products = {load, find, norm, get count() { return S.rows.length; },
+  // 入っている成分の顔ぶれが同じ製品。配合量までは分からない
+  function sameFormula(pr, limit) {
+    if (!pr.key) return [];
+    const out = [];
+    for (const r of S.rows) {
+      if (r[0] === pr.name) continue;
+      if ((r[2] || []).slice().sort((a, b) => a - b).join(',') !== pr.key) continue;
+      out.push({name: r[0], maker: r[1], rtier: r[4] || '', yen: r[5],
+                ing: (r[2] || []).map(i => S.ing[i]).filter(Boolean)});
+      if (limit && out.length >= limit) break;
+    }
+    return out;
+  }
+
+  window.Products = {load, find, norm, sameFormula, get count() { return S.rows.length; },
                      get ready() { return S.state === 'done'; }, get meta() { return S.meta; }};
 })();

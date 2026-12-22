@@ -14,6 +14,10 @@
 </div>
 
 <section class="panel" id="tab-name">
+<div class="modes" role="radiogroup" aria-label="探す対象">
+<label><input type="radio" name="world" value="otc" checked> 市販薬</label>
+<label><input type="radio" name="world" value="rx"> 処方薬</label>
+</div>
 <input id="q" type="search" placeholder="薬の名前・成分名（例：ロキソニン、アレグラ、レクサプロ、アセトアミノフェン）" autocomplete="off">
 <p class="hint" id="dbinfo"></p>
 <div id="results"></div>
@@ -36,8 +40,14 @@
 
 <section class="panel" id="traypanel" hidden>
 <h2>並べて確かめる</h2>
-<p class="hint">「並べて確かめる」に入れた薬どうしで、成分の重なりや、一緒に使うときに注意する組み合わせを確かめます。ページを閉じると消えます。</p>
-<div id="alerts"></div><div id="tray"></div>
+<p class="hint">棚で迷っている製品を並べて、成分の重なりや、どの症状をどの成分で手当てしているかを見比べます。ページを閉じると消えます。</p>
+<div id="trayadd" hidden>
+<label for="trayq">市販薬の製品名を入れて足す</label>
+<input id="trayq" type="search" list="traylist" placeholder="例：パブロンSゴールドW錠" autocomplete="off">
+<datalist id="traylist"></datalist>
+<p class="hint" id="trayhint"></p>
+</div>
+<div id="traycards"></div><div id="tray"></div><div id="alerts"></div>
 </section>
 
 <p class="hint">確認レベルS〜Cは、市販薬の法律上の区分（リスク区分）の言い換えで、厚生労働省の区分リストから機械的に決めています。効き目の強さの順位ではありません。薬価は国が決めた処方薬の公定価格で、こちらも効き目の順位ではありません。ここでいう辞書は成分の辞書で、商品名の辞書ではありません。載っていない成分は「辞書外」と表示します。飲む量や飲み合わせの最終判断は、必ず説明書と薬剤師・医師の説明で確かめてください。</p>

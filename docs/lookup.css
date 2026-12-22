@@ -102,3 +102,40 @@ table.cmp.shelf td{white-space:normal;min-width:7.5em;font-size:13px}
 table.cmp.shelf tbody th{min-width:12em}
 .tier.t-Y{background:#fde8e8;color:#9b1c1c;border-color:#f5c2c2}
 #shelfq{width:100%;margin:4px 0 14px}
+ul.samelist{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:2px;
+  grid-template-columns:repeat(auto-fill,minmax(270px,1fr))}
+ul.samelist li{padding:7px 0;display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+ul.samelist li b{font-weight:600}
+ul.samelist li .sub{margin:0;flex-basis:100%}
+
+/* 製品カード：横スクロールさせずに並べて比べるための形 */
+.pcards{display:grid;gap:14px;grid-template-columns:1fr;margin:16px 0 0}
+@media(min-width:760px){.pcards{grid-template-columns:repeat(2,1fr)}}
+@media(min-width:1180px){.pcards{grid-template-columns:repeat(3,1fr)}}
+.pcard{border:1px solid var(--line);border-radius:12px;padding:16px 18px;background:var(--card)}
+.pcard.me{background:var(--soft)}
+.pcard header{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.pcard h3{font-size:16px;font-weight:600;margin:0;line-height:1.5}
+.pcard .maker{font-size:13px;color:var(--muted);margin:4px 0 12px}
+.pcard dl{display:grid;grid-template-columns:7.5em 1fr;gap:6px 12px;margin:0;font-size:14px}
+.pcard dt{color:var(--muted)}
+.pcard dd{margin:0;line-height:1.6}
+.pcard dd.none{color:var(--line-strong)}
+.pcard .yen{font-size:14px;color:var(--muted);margin:14px 0 0;padding-top:12px;border-top:1px solid var(--line)}
+.pcard .yen b{color:var(--text);font-weight:600}
+.pcard button.del{margin-top:14px;font-size:14px;padding:6px 12px}
+details.overlap{margin:20px 0 0;border-top:1px solid var(--line);padding-top:14px}
+details.overlap>summary{cursor:pointer;font-size:15px;list-style:none;color:var(--muted);padding:4px 0}
+details.overlap>summary::-webkit-details-marker{display:none}
+details.overlap>summary::before{content:'▸ '}
+details.overlap[open]>summary::before{content:'▾ '}
+details.overlap>summary b{color:var(--text)}
+#trayadd{margin:14px 0 4px}
+#trayhint:empty{display:none}
+.modes{display:inline-flex;gap:4px;padding:4px;background:var(--soft);border:1px solid var(--line);
+  border-radius:10px;margin:0 0 16px}
+.modes label{display:inline-flex;align-items:center;gap:7px;padding:7px 14px;border-radius:7px;
+  font-size:15px;color:var(--muted);cursor:pointer}
+.modes label:has(input:checked){background:var(--card);color:var(--text);font-weight:600;
+  box-shadow:0 1px 2px rgba(0,0,0,.08),0 0 0 1px var(--line)}
+.modes input{width:auto;margin:0}

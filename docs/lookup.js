@@ -39,7 +39,11 @@ const SEC = {
   box: ['h-薬はどう届くか-箱の読み方', '箱の読み方'],
   caution: ['h-注意事項のまとめ', '注意事項のまとめ'],
 };
-const secLink = k => SEC[k] ? `<a href="index.html#${encodeURI(SEC[k][0])}">解説「${esc(SEC[k][1])}」</a>` : '';
+// 解説は4ページに分かれている。どの節がどのページにあるかはビルド時に書き出した表を見る
+let SECPAGE = {};
+const secLink = k => SEC[k]
+  ? `<a href="${SECPAGE[SEC[k][0]] || 'index.html'}#${encodeURI(SEC[k][0])}">解説「${esc(SEC[k][1])}」</a>`
+  : '';
 const secForArea = (area, group) => group === 'combo-cold' ? 'cold' : (SEC[area] && !['line','tier','price','rx','box','caution'].includes(area) ? area : 'rx');
 
 let D = null, YAKKA = [], YMETA = null, byAlias = new Map(), yByIng = new Map(), ALIASES = [];
@@ -78,6 +82,7 @@ async function boot() {
   ALIASES = [...am].sort((a, b) => b[0].length - a[0].length);
   if (await Yakka.load()) { YAKKA = Yakka.rows; YMETA = Yakka.meta; }
   if (window.Products) await Products.load();
+  try { SECPAGE = await (await fetch('data/sections.json')).json(); } catch { SECPAGE = {}; }
   for (const r of YAKKA) { const k = norm(r[2]); if (!yByIng.has(k)) yByIng.set(k, []); yByIng.get(k).push(r); }
   const nProd = window.Products && Products.ready ? Products.count : 0;
   $('#dbinfo').textContent =
@@ -87,6 +92,7 @@ async function boot() {
     + 'から探します。'
     + (YAKKA.length ? '' : '（国の薬価リスト data/yakka.json がまだ入っていないので、処方薬の製品名は探せません）')
     + (nProd ? '' : '（市販薬の製品名の索引 data/products.json はまだ入っていません）');
+  document.querySelectorAll('input[name=world]').forEach(r => r.addEventListener('change', () => { $('#detail').hidden = true; search(); }));
   $('#q').addEventListener('input', search);
   $('#boxtext').addEventListener('input', boxScan);
   document.querySelectorAll('.tab').forEach(b => b.onclick = () => {
@@ -95,23 +101,31 @@ async function boot() {
     $('#tab-shelf').hidden = b.dataset.tab !== 'shelf'; $('#detail').hidden = true;
   });
   symInit();
+  initTrayAdd();
+  renderTray();
   const q = new URLSearchParams(location.search).get('q'); if (q) { $('#q').value = q; search(); }
 }
 
 // ---- 名前で調べる ----
 let OUT = [];
+// 市販薬を探しているときに処方薬の品名が混ざると邪魔になるので、世界を分ける
+function world() { const r = document.querySelector('input[name=world]:checked'); return r ? r.value : 'otc'; }
 function search() {
   const raw = $('#q').value.trim();
   const q = norm(raw); OUT = [];
+  const W = world();
   if (q.length < 2) { $('#results').innerHTML = ''; const p0 = $('#pmda'); if (p0) { p0.innerHTML = ''; p0.hidden = true; } return; }
+  // 市販薬のときは、市販では売られていない成分を外す
   for (const ing of D.ingredients) {
-    const hit = [ing.name, ...ing.otc, ...ing.rx].find(a => norm(a).includes(q));
+    if (W === 'otc' && ing.tier === 'rx') continue;
+    const names = W === 'otc' ? [ing.name, ...ing.otc] : [ing.name, ...ing.rx, ...ing.otc];
+    const hit = names.find(a => norm(a).includes(q));
     if (hit) OUT.push({type: 'dict', ing, hit});
   }
-  if (window.Products && Products.ready)
+  if (W === 'otc' && window.Products && Products.ready)
     for (const pr of Products.find(raw, 30)) OUT.push({type: 'prod', prod: pr});
   const seenName = new Set(); let n = 0;
-  for (const r of YAKKA) {
+  if (W === 'rx') for (const r of YAKKA) {
     if (n >= 50) break;
     if (norm(r[1]).includes(q) || norm(r[2]).includes(q)) { const k = r[1] + '|' + r[3]; if (seenName.has(k)) continue; seenName.add(k); OUT.push({type: 'yakka', row: r}); n++; }
   }
@@ -123,12 +137,15 @@ function search() {
         ? `${tierBadge(prodTier(o.prod))}<b>${esc(o.prod.name)}</b><span class="sub">市販薬の製品｜${esc(o.prod.maker)}${o.prod.ing.length ? '｜成分：' + esc(o.prod.ing.join('、')) : ''}</span>`
         : `${tierBadge('rx')}<b>${esc(o.row[1])}</b><span class="sub">${esc(o.row[3])}｜成分：${esc(o.row[2])}｜${esc(classOf(o.row[0]).label)}</span>`}</button>`).join('')
       + (n >= 50 ? '<p class="hint">候補が多いので50件まで表示しています。名前を長めに入れると絞り込めます。</p>' : '')
-    : '<p class="hint">この資料の中では見つかりませんでした。市販薬の製品名は、この資料では持っていません（下に探し方があります）。成分名でも試せます。</p>';
+    : (W === 'otc'
+        ? '<p class="hint">市販薬の中では見つかりませんでした。病院でもらった薬を調べるなら、上の「処方薬」に切り替えてください。製品名の索引に無い市販薬は、下の案内からPMDAで探せます。</p>'
+        : '<p class="hint">処方薬の中では見つかりませんでした。ドラッグストアで買った薬なら、上の「市販薬」に切り替えてください。</p>');
   $('#results').querySelectorAll('.row').forEach(b => b.onclick = () => showDetail(OUT[+b.dataset.i]));
   const pm = $('#pmda');
   if (pm) {
-    pm.innerHTML = OUT.length ? '' : pmdaBlock(raw, '入れた言葉が市販薬の製品名なら、国の検索ページでその製品の添付文書を開けます。成分・分量の欄を読めば、ここで続きを調べられます。');
-    pm.hidden = !!OUT.length;
+    const showPmda = !OUT.length && W === 'otc';
+    pm.innerHTML = showPmda ? pmdaBlock(raw, '入れた言葉が市販薬の製品名なら、国の検索ページでその製品の添付文書を開けます。成分・分量の欄を読めば、ここで続きを調べられます。') : '';
+    pm.hidden = !showPmda;
     bindPmdaCopy(pm);
   }
 }
@@ -223,19 +240,27 @@ function prodGroups(pr) {
   for (const i of prodIngs(pr)) { const g = groupOf(i); if (g && !out.includes(g)) out.push(g); }
   return out;
 }
-// 製品を横に並べ、症状ごとにどの成分で手当てしているかを示す
-function shelfTable(list, hi) {
-  const ks = groupKeys();
-  return `<div class="cmp-wrap"><table class="cmp shelf">
-    <thead><tr><th>製品</th><th>確認レベル</th>${ks.map(k => `<th>${esc(D.compare[k].short)}</th>`).join('')}</tr></thead>
-    <tbody>${list.map(pr => {
-      const by = {};
-      for (const i of prodIngs(pr)) { const g = groupOf(i); if (g) (by[g] = by[g] || []).push(i.name); }
-      return `<tr${hi && pr.name === hi ? ' class="me"' : ''}>
-        <th>${esc(pr.name)}<span class="sub">${esc(pr.maker || '')}</span></th>
-        <td>${tierBadge(prodTier(pr))}</td>
-        ${ks.map(k => `<td>${by[k] ? esc(by[k].join('、')) : '<span class="sub">―</span>'}</td>`).join('')}</tr>`;
-    }).join('')}</tbody></table></div>`;
+// 製品を並べて、症状ごとにどの成分で手当てしているかを示す。
+// 横長の表はスマホで切れるので、1製品を1枚のカードにして縦に積む。
+// 列（症状）は、並べた製品のどれかが埋めているものだけに絞る。そうすると空欄だらけにならず、
+// どのカードも同じ行を同じ順で持つので、目で突き合わせられる。
+function prodCards(list, opt) {
+  opt = opt || {};
+  const ks = groupKeys().filter(k => list.some(pr => prodGroups(pr).includes(k)));
+  if (!ks.length) return '';
+  return `<div class="pcards">${list.map(pr => {
+    const by = {};
+    for (const i of prodIngs(pr)) { const g = groupOf(i); if (g) (by[g] = by[g] || []).push(i.name); }
+    const yenOK = pr.yen != null && pr.ycov && pr.ycov[0] >= 2 && pr.ycov[0] / pr.ycov[1] >= 0.5;
+    return `<article class="pcard${opt.highlight === pr.name ? ' me' : ''}">
+      <header><h3>${esc(pr.name)}</h3>${tierBadge(prodTier(pr), pr.rtier ? '' : null)}</header>
+      ${pr.maker ? `<p class="maker">${esc(pr.maker.replace(/^製造販売元／/, ''))}</p>` : ''}
+      <dl>${ks.map(k => `<dt>${esc(D.compare[k].short)}</dt><dd${by[k] ? '' : ' class="none"'}>${
+        by[k] ? esc(by[k].join('、')) : '—'}</dd>`).join('')}</dl>
+      ${yenOK ? `<p class="yen">中身の処方換算　<b>1日分 約${pr.yen.toLocaleString()}円</b></p>` : ''}
+      ${opt.remove ? `<button class="ghost del" data-id="${opt.remove(pr)}">外す</button>` : ''}
+    </article>`;
+  }).join('')}</div>`;
 }
 function shelfBlock(pr) {
   if (!window.Products || !Products.ready) return '';
@@ -248,7 +273,7 @@ function shelfBlock(pr) {
   const list = [pr, ...peers.slice(0, 14)];
   return `<section class="panel"><h2>同じ棚の製品をくらべる</h2>
     <p class="hint">この製品と、手当てする症状が重なる製品を並べました。成分は索引で分かっている範囲だけなので、空欄は「入っていない」ではなく「この索引では分からない」です。箱の成分欄で確かめてください。</p>
-    ${shelfTable(list, pr.name)}
+    ${prodCards(list, {highlight: pr.name})}
     <p class="hint">症状がいくつも重なっているときは、埋まっている欄が多い製品のほうが1箱で足ります。症状が1つだけなら、その欄だけ埋まっている製品のほうが余計な成分を飲まずに済みます。${secLink('tier')}</p></section>`;
 }
 // 症状から製品を探す
@@ -284,7 +309,7 @@ function symRun() {
     + (hit.length > SHELF_MAX ? `。多いので上から${SHELF_MAX}件だけ出します。棚にあった製品名を上の欄に入れて絞ってください` : '')
     + `。上にあるものほど、選んだ症状に絞られた（よけいな成分が少ない）製品です。`
     + `空欄は「入っていない」ではなく「この索引では分からない」です。買う前に箱の成分欄で確かめてください。</p>`
-    + shelfTable(hit.slice(0, SHELF_MAX));
+    + prodCards(hit.slice(0, SHELF_MAX));
 }
 
 // ---- 市販薬の製品名（PMDAの検索結果CSVから作った索引） ----
@@ -311,11 +336,45 @@ function prodTier(pr) {
   return best || '?';
 }
 function prodHasCond(pr) { return prodIngs(pr).some(i => i.tiercond); }
+// 入っている成分の顔ぶれが同じ製品。ブランドの差を見るための節
+function sameBlock(pr) {
+  if (!window.Products || !Products.ready) return '';
+  const same = Products.sameFormula(pr, 60);
+  if (!same.length) return '';
+  const known = prodIngs(pr).length;
+  return `<section class="panel"><h2>入っている成分の顔ぶれが同じ製品（${same.length}件）</h2>
+    <p class="hint">この索引で分かっている${known}成分の顔ぶれが、この製品と一致する製品です。`
+    + `ただし<b>配合量までは一致を確かめられません</b>。1錠あたり何mg入っているかは箱の中の説明書にしかないので、`
+    + `同じ中身だと決めつけず、最後は箱で確かめてください。それでも、名前と値段がまったく違う製品が同じ顔ぶれで並ぶことはよくあります。</p>
+    <ul class="samelist">${same.map(s2 =>
+      `<li>${tierBadge(s2.rtier || '?')}<b>${esc(s2.name)}</b><span class="sub">${esc((s2.maker || '').replace(/^製造販売元／/, ''))}</span></li>`).join('')}</ul>
+    </section>`;
+}
+
 function prodDetail(pr) {
   const ings = prodIngs(pr), tier = prodTier(pr);
   const trayItem = {name: pr.name, ings: ings.map(i => i.name), kind: 'otc'};
-  let t = `<tr><th>種類</th><td>市販薬（製品名）</td></tr>`
+  let t = '';
+  const yenOK = pr.yen != null && pr.ycov[0] >= 2 && pr.ycov[0] / pr.ycov[1] >= 0.5;
+  if (yenOK)
+    t += `<tr><th>中身の処方換算</th><td><b>1日分 約${pr.yen.toLocaleString()}円</b>`
+       + (pr.ycov[0] < pr.ycov[1] ? `（分かっている${pr.ycov[1]}成分のうち${pr.ycov[0]}成分ぶん）` : '')
+       + `<span class="sub">この製品に入っている成分を、国が値段を決めている処方薬の世界でそろえたら1日いくらか、という金額です。`
+       + `店頭価格の1日分と並べると、差額がブランド・製剤・流通の取り分だと分かります。`
+       + `実際の配合量は箱の中の説明書にしかないので、全製品を同じ条件（承認基準の1日最大分量）でそろえた比較です。`
+       + `金額の大小は効き目の順位ではありません。${secLink('price')}</span></td></tr>`;
+  t += `<tr><th>種類</th><td>市販薬（製品名）</td></tr>`
         + `<tr><th>製造販売業者</th><td>${esc(pr.maker || '―')}</td></tr>`;
+  const FLAG = {
+    kanzo: ['甘草由来の成分が入っています', '漢方薬やほかのかぜ薬と一緒に飲むと、甘草の成分が重なります。むくみ、血圧の上昇、手足の脱力やこむら返りが出たら、これを疑ってください。'],
+    maou:  ['マオウが入っています', '麻黄にはエフェドリン類が含まれます。動悸や不眠が出ることがあり、心臓や甲状腺の病気がある人は注意が要ります。'],
+    kampo: ['漢方製剤です', '効能・効果が体質の条件つきで書かれています。症状だけでは選べません。'],
+    'b1-unsure': ['ビタミンB1かB12か未確認', '索引の作り方の都合で、どちらか判別できていません。箱の成分欄で確かめてください。'],
+  };
+  const fl = (pr.flags || []).filter(f => FLAG[f]);
+  if (fl.length)
+    t += `<tr><th>この製品の印</th><td><ul class="flags">${fl.map(f =>
+        `<li><b>${esc(FLAG[f][0])}</b><span class="sub">${esc(FLAG[f][1])}</span></li>`).join('')}</ul></td></tr>`;
   if (pr.cls.length)
     t += `<tr><th>薬効分類</th><td>${esc(pr.cls.join('、'))}<span class="sub">PMDAの検索で使われている市販薬の分類です。</span></td></tr>`;
   if (ings.length) {
@@ -346,11 +405,12 @@ function prodDetail(pr) {
         const key = Object.keys(D.compare).find(x => D.compare[x].members.includes(i.name));
         return `<details class="cmpfold"${k === 0 ? ' open' : ''}><summary>${esc(i.name)}と同じ目的の成分をくらべる：${esc(D.compare[key].title)}</summary>${c}</details>`;
       }).join('') : '')
+    + sameBlock(pr)
     + shelfBlock(pr)
     + pmdaBlock(pr.name, `「${pr.name}」の添付文書は、国の検索ページで開けます。成分・分量の欄に、入っている成分と量がすべて書かれています。`);
   $('#detail').hidden = false;
   bindPmdaCopy($('#detail'));
-  $('#totray').onclick = () => addTray(trayItem);
+  $('#totray').onclick = () => addTray({...trayItem, prod: pr});
   $('#detail').scrollIntoView?.({behavior: 'smooth', block: 'start'});
 }
 
@@ -409,7 +469,7 @@ function showDetail(o) {
     + (ing ? pmdaBlock(ing.name, `「${ing.name}」が入っている市販薬の製品名は、国の検索ページで探せます。`) : '');
   $('#detail').hidden = false;
   bindPmdaCopy($('#detail'));
-  $('#totray').onclick = () => addTray(trayItem);
+  $('#totray').onclick = () => addTray({...trayItem, prod: pr});
   $('#detail').scrollIntoView?.({behavior: 'smooth', block: 'start'});
 }
 
@@ -463,9 +523,37 @@ function boxScan() {
 
 // ---- 並べて確かめる（保存しない） ----
 let TRAY = [];
-function addTray(it) { TRAY.push({...it, id: Date.now() + Math.random()}); renderTray(); $('#traypanel').scrollIntoView?.({behavior: 'smooth'}); }
+function addTray(it) {
+  if (TRAY.some(x => x.name === it.name)) return;   // 同じ製品は二度入れない
+  TRAY.push({...it, id: Date.now() + Math.random()});
+  renderTray();
+  $('#traypanel').scrollIntoView?.({behavior: 'smooth'});
+}
+// 製品名を入れて、その場で比較リストに足す
+function trayAddByName(q) {
+  if (!window.Products || !Products.ready) return '製品名の索引が入っていません。';
+  const hits = Products.find(q, 8);
+  if (!hits.length) return `「${q}」はこの索引にありませんでした。箱の成分から調べるタブで、成分を入れて足すこともできます。`;
+  const exact = hits.find(h => Products.norm(h.name) === Products.norm(q)) || (hits.length === 1 ? hits[0] : null);
+  if (!exact) return `${hits.length}件あります：${hits.map(h => h.name).join('、')}。製品名を最後まで入れてください。`;
+  addTray({name: exact.name, ings: prodIngs(exact).map(i => i.name), kind: 'otc', prod: exact});
+  return '';
+}
+function initTrayAdd() {
+  const box = $('#trayadd'), inp = $('#trayq');
+  if (!box || !inp) return;
+  box.hidden = !(window.Products && Products.ready);
+  inp.addEventListener('input', () => {
+    const hits = Products.find(inp.value, 8);
+    $('#traylist').innerHTML = hits.map(h => `<option value="${esc(h.name)}">`).join('');
+  });
+  const go = () => { const m = trayAddByName(inp.value.trim()); $('#trayhint').textContent = m; if (!m) inp.value = ''; };
+  inp.addEventListener('change', go);
+  inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); go(); } });
+}
 function renderTray() {
-  $('#traypanel').hidden = !TRAY.length;
+  // 製品名で足せるなら、空でもパネルを出しておく（入口が見えないと使われない）
+  $('#traypanel').hidden = !TRAY.length && !(window.Products && Products.ready);
   const infos = TRAY.map(it => { const known = it.ings.map(findIng).filter(Boolean); const groups = new Set(known.map(d => d.group)); if (groups.has('combo-cold')) ['apap', 'antihist', 'nsaid'].forEach(x => groups.add(x)); return {known, groups}; });
   const alerts = [], ingCount = {}, seen = new Set();
   TRAY.forEach((it, i) => it.ings.forEach(n => { const k = findIng(n)?.name || n; (ingCount[k] ||= new Set()).add(it.name); }));
@@ -473,8 +561,27 @@ function renderTray() {
   for (const [g, label] of Object.entries(D.groups)) { if (g === 'combo-cold') continue; const v = TRAY.filter((it, i) => infos[i].groups.has(g)).map(it => it.name); if (v.length > 1 && !seen.has([...v].sort().join('|'))) alerts.push(['warn', `${label}が複数の薬（${v.join('、')}）に入っています。同じ働きの成分が重なるので、一緒に使う前に薬剤師に確認を。`]); }
   const anti = TRAY.filter((it, i) => infos[i].groups.has('anticoagulant')), nsa = TRAY.filter((it, i) => infos[i].groups.has('nsaid'));
   if (anti.length && nsa.length) alerts.push(['crit', `血栓を防ぐ薬（${anti.map(x => x.name).join('、')}）と痛み止め（${nsa.map(x => x.name).join('、')}）があります。自己判断で併用せず、医師・薬剤師に相談を。`]);
-  $('#alerts').innerHTML = alerts.length ? alerts.map(([c, t]) => `<div class="alert ${c === 'crit' ? 'crit' : ''}">${esc(t)}</div>`).join('') : (TRAY.length > 1 ? '<p class="hint">この辞書で分かる範囲では、成分の重なりは見つかりませんでした。</p>' : '');
-  $('#tray').innerHTML = TRAY.map((it, i) => `<div class="item"><div class="top"><b>${esc(it.name)}</b><span class="sub">${it.kind === 'rx' ? '処方薬' : '市販薬'}｜${it.ings.map(n => esc(n) + (findIng(n) ? '' : '（辞書外）')).join('、')}</span><button class="ghost del" data-id="${it.id}">外す</button></div></div>`).join('');
+  // 並べる目的は2つある。「どれを買うか選ぶ」ときと「一緒に飲んでよいか確かめる」ときで、
+  // 重なりの意味が逆になる。選んでいる途中で警告を先頭に積むと誤解を招くので、
+  // 比較は上に出し、重なりの注意はたたんで下に置く。
+  $('#alerts').innerHTML = alerts.length
+    ? `<details class="overlap"><summary>2つ以上を<b>一緒に飲む</b>場合の注意（${alerts.length}件）</summary>`
+      + `<p class="hint">どれか1つを選ぶために並べているなら、成分が重なっているのは当たり前です。`
+      + `下の注意は、2つ以上を同時に飲もうとしている場合にだけ当てはまります。</p>`
+      + alerts.map(([c, t]) => `<div class="alert ${c === 'crit' ? 'crit' : ''}">${esc(t)}</div>`).join('')
+      + `</details>`
+    : (TRAY.length > 1 ? '<p class="hint">この辞書で分かる範囲では、成分の重なりは見つかりませんでした。</p>' : '');
+  // 症状の手当てが分かるものはカードで並べ、それ以外は一覧で出す
+  const asCards = TRAY.filter(it => prodGroups(it.prod || {ing: it.ings}).length);
+  $('#traycards').innerHTML = asCards.length > 1
+    ? prodCards(asCards.map(it => ({...(it.prod || {}), name: it.name, ing: it.ings})),
+                {remove: pr => (TRAY.find(x => x.name === pr.name) || {}).id})
+    : '';
+  $('#traycards').querySelectorAll('.del').forEach(b => b.onclick = () => {
+    TRAY = TRAY.filter(x => String(x.id) !== b.dataset.id); renderTray();
+  });
+  const rest = TRAY.filter(it => !asCards.includes(it));
+  $('#tray').innerHTML = rest.map(it => `<div class="item"><div class="top"><b>${esc(it.name)}</b><span class="sub">${it.kind === 'rx' ? '処方薬' : '市販薬'}｜${it.ings.map(n => esc(n) + (findIng(n) ? '' : '（辞書外）')).join('、')}</span><button class="ghost del" data-id="${it.id}">外す</button></div></div>`).join('');
   $('#tray').querySelectorAll('.del').forEach(b => b.onclick = () => { TRAY = TRAY.filter(x => String(x.id) !== b.dataset.id); renderTray(); });
 }
 boot();
