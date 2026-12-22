@@ -38,6 +38,7 @@ const SEC = {
   rx: ['h-処方薬の世界', '処方薬の世界'],
   box: ['h-薬はどう届くか-箱の読み方', '箱の読み方'],
   caution: ['h-注意事項のまとめ', '注意事項のまとめ'],
+  cheat: ['h-薬の全体マップ-チートシート', 'チートシート'],
 };
 // 解説は4ページに分かれている。どの節がどのページにあるかはビルド時に書き出した表を見る
 let SECPAGE = {};
@@ -192,14 +193,18 @@ function compareBlock(ing) {
   return `<section class="panel"><h2>同じ目的の成分をくらべる：${esc(C.title)}</h2>
     <p class="hint">${esc(C.lead)}</p>
     <div class="cmp-wrap"><table class="cmp">
-      <thead><tr><th>成分</th><th>確認レベル</th>${C.cols.map(c => `<th>${esc(c)}</th>`).join('')}<th>処方での薬価</th></tr></thead>
+      <thead><tr><th>成分</th><th>確認レベル</th><th>中身の値段<br>（1日分）</th>${C.cols.map(c => `<th>${esc(c)}</th>`).join('')}<th>処方での薬価</th></tr></thead>
       <tbody>${rows.map(i => `<tr${i.name === ing.name ? ' class="me"' : ''}>
         <th>${esc(i.name)}${i.otc.length ? `<span class="sub">${esc(i.otc[0])}</span>` : ''}</th>
         <td>${tierBadge(i.tier, i.tiercond)}${i.tiercond ? `<span class="sub">${esc(i.tiercond)}の製品のみ。ほかは第2類か第3類</span>` : ''}</td>
+        <td>${i.yen != null ? `約${i.yen < 1 ? i.yen.toFixed(2) : i.yen < 10 ? i.yen.toFixed(1) : Math.round(i.yen)}円`
+          + (i.yenpos ? `<span class="sub">棚の中では${esc(i.yenpos)}</span>` : '') : '<span class="sub">―</span>'}</td>
         ${C.cols.map((_, k) => `<td>${esc(i.cmp[k] || '―')}</td>`).join('')}
         <td>${YAKKA.length ? esc(price(i)) : '<span class="sub">データ未取得</span>'}</td></tr>`).join('')}</tbody>
     </table></div>
-    <p class="hint">${esc(C.src)}。最終的には、手元の箱の「してはいけないこと」で確かめてください。</p></section>`;
+    <p class="hint">「中身の値段」は、その成分を承認基準の1日最大分量まで使ったとき、同じ成分の処方薬（いちばん安い単味のもの）の薬価でいくらになるかです。`
+    + `国が決めた値段なのでブランド料は入っていません。金額の大小は効き目の順位ではありません。${secLink('cheat')}に全成分の表があります。<br>`
+    + `${esc(C.src)}。最終的には、手元の箱の「してはいけないこと」で確かめてください。</p></section>`;
 }
 
 // 同じ効果群（薬効分類の上3桁）の中で、この成分がどのあたりの値段かを示す
@@ -248,15 +253,30 @@ function prodCards(list, opt) {
   opt = opt || {};
   const ks = groupKeys().filter(k => list.some(pr => prodGroups(pr).includes(k)));
   if (!ks.length) return '';
-  return `<div class="pcards">${list.map(pr => {
+  // 各製品の、棚ごとの成分を先に出す
+  const cells = list.map(pr => {
     const by = {};
     for (const i of prodIngs(pr)) { const g = groupOf(i); if (g) (by[g] = by[g] || []).push(i.name); }
+    for (const k of ks) by[k] = (by[k] || []).slice().sort().join('、');
+    return by;
+  });
+  // すべての製品で同じ値になっている棚は、見比べる必要がない。薄くして後ろに下げる
+  const same = {};
+  for (const k of ks) same[k] = list.length > 1 && cells.every(c => c[k] === cells[0][k]);
+  const diffKeys = ks.filter(k => !same[k]);
+  const note = list.length > 1
+    ? `<p class="hint difflegend">${diffKeys.length
+        ? `<b>濃い字のところが、製品によって違うところ</b>です（${diffKeys.map(k => esc(D.compare[k].short)).join('、')}）。薄い字は全部の製品で同じです。`
+        : '並べた製品は、分かっている範囲では同じ成分でした。'}</p>`
+    : '';
+  return note + `<div class="pcards">${list.map((pr, n) => {
+    const by = cells[n];
     const yenOK = pr.yen != null && pr.ycov && pr.ycov[0] >= 2 && pr.ycov[0] / pr.ycov[1] >= 0.5;
     return `<article class="pcard${opt.highlight === pr.name ? ' me' : ''}">
       <header><h3>${esc(pr.name)}</h3>${tierBadge(prodTier(pr), pr.rtier ? '' : null)}</header>
       ${pr.maker ? `<p class="maker">${esc(pr.maker.replace(/^製造販売元／/, ''))}</p>` : ''}
-      <dl>${ks.map(k => `<dt>${esc(D.compare[k].short)}</dt><dd${by[k] ? '' : ' class="none"'}>${
-        by[k] ? esc(by[k].join('、')) : '—'}</dd>`).join('')}</dl>
+      <dl>${ks.map(k => `<dt${same[k] ? ' class="same"' : ''}>${esc(D.compare[k].short)}</dt>`
+        + `<dd class="${same[k] ? 'same' : 'diff'}${by[k] ? '' : ' none'}">${by[k] ? esc(by[k]) : '—'}</dd>`).join('')}</dl>
       ${yenOK ? `<p class="yen">中身の処方換算　<b>1日分 約${pr.yen.toLocaleString()}円</b></p>` : ''}
       ${opt.remove ? `<button class="ghost del" data-id="${opt.remove(pr)}">外す</button>` : ''}
     </article>`;
@@ -358,7 +378,7 @@ function prodDetail(pr) {
   const yenOK = pr.yen != null && pr.ycov[0] >= 2 && pr.ycov[0] / pr.ycov[1] >= 0.5;
   if (yenOK)
     t += `<tr><th>中身の処方換算</th><td><b>1日分 約${pr.yen.toLocaleString()}円</b>`
-       + (pr.ycov[0] < pr.ycov[1] ? `（分かっている${pr.ycov[1]}成分のうち${pr.ycov[0]}成分ぶん）` : '')
+       + (pr.ycov[0] < pr.ycov[1] ? `（分かっている${pr.ycov[1]}成分のうち${pr.ycov[0]}成分）` : '')
        + `<span class="sub">この製品に入っている成分を、国が値段を決めている処方薬の世界でそろえたら1日いくらか、という金額です。`
        + `店頭価格の1日分と並べると、差額がブランド・製剤・流通の取り分だと分かります。`
        + `実際の配合量は箱の中の説明書にしかないので、全製品を同じ条件（承認基準の1日最大分量）でそろえた比較です。`
@@ -529,27 +549,36 @@ function addTray(it) {
   renderTray();
   $('#traypanel').scrollIntoView?.({behavior: 'smooth'});
 }
-// 製品名を入れて、その場で比較リストに足す
-function trayAddByName(q) {
-  if (!window.Products || !Products.ready) return '製品名の索引が入っていません。';
-  const hits = Products.find(q, 8);
-  if (!hits.length) return `「${q}」はこの索引にありませんでした。箱の成分から調べるタブで、成分を入れて足すこともできます。`;
-  const exact = hits.find(h => Products.norm(h.name) === Products.norm(q)) || (hits.length === 1 ? hits[0] : null);
-  if (!exact) return `${hits.length}件あります：${hits.map(h => h.name).join('、')}。製品名を最後まで入れてください。`;
-  addTray({name: exact.name, ings: prodIngs(exact).map(i => i.name), kind: 'otc', prod: exact});
-  return '';
+// 製品名を入れて、その場で比較リストに足す。
+// 候補はボタンで出す。datalist は日本語入力中に出ないことがあり、押せる確信が持てない。
+function renderTraySug() {
+  const inp = $('#trayq'), box = $('#traysug');
+  if (!box) return;
+  const q = inp.value.trim();
+  if (!window.Products || !Products.ready || q.length < 2) { box.innerHTML = ''; return; }
+  const hits = Products.find(q, 12).filter(h => !TRAY.some(t => t.name === h.name));
+  box.innerHTML = hits.length
+    ? hits.map((h, i) => `<button class="row sug" data-i="${i}">${tierBadge(prodTier(h))}`
+        + `<b>${esc(h.name)}</b><span class="sub">${esc((h.maker || '').replace(/^製造販売元／/, ''))}`
+        + `${h.ing.length ? '｜' + esc(h.ing.join('、')) : ''}</span></button>`).join('')
+    : `<p class="hint">「${esc(q)}」に当たる製品がありませんでした。</p>`;
+  box.querySelectorAll('.sug').forEach(b2 => b2.onclick = () => {
+    const h = hits[+b2.dataset.i];
+    addTray({name: h.name, ings: prodIngs(h).map(x => x.name), kind: 'otc', prod: h});
+    inp.value = ''; box.innerHTML = ''; $('#trayhint').textContent = '';
+  });
 }
 function initTrayAdd() {
   const box = $('#trayadd'), inp = $('#trayq');
   if (!box || !inp) return;
   box.hidden = !(window.Products && Products.ready);
-  inp.addEventListener('input', () => {
-    const hits = Products.find(inp.value, 8);
-    $('#traylist').innerHTML = hits.map(h => `<option value="${esc(h.name)}">`).join('');
+  inp.addEventListener('input', renderTraySug);
+  inp.addEventListener('keydown', e => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    const first = $('#traysug .sug');
+    if (first) first.click();
   });
-  const go = () => { const m = trayAddByName(inp.value.trim()); $('#trayhint').textContent = m; if (!m) inp.value = ''; };
-  inp.addEventListener('change', go);
-  inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); go(); } });
 }
 function renderTray() {
   // 製品名で足せるなら、空でもパネルを出しておく（入口が見えないと使われない）
